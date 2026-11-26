@@ -25,7 +25,7 @@ export default async function Page() {
         <Link href="/booking/leave-logs" className="text-blue-600 hover:underline">Leave Logs</Link>
       </div>
       <h2 className="text-3xl font-semibold mb-6">Leave Logs</h2>
-      <BookingLeaveLogsPage />
+      <BookingLeaveLogsPage permissions={user.permissions} />
     </div>
   )
 }

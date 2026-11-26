@@ -170,14 +170,7 @@ class MyLeaveController extends Controller
                 (int) $created->id,
                 'created',
                 null,
-                [
-                    'status' => $created->status,
-                    'leave_type' => $created->leave_type,
-                    'day_type' => $created->day_type,
-                    'start_date' => (string) $created->start_date,
-                    'end_date' => (string) $created->end_date,
-                    'total_days' => (float) $created->days,
-                ],
+                $this->leaveService->snapshotLeaveRequest($created->fresh()),
                 $created->reason,
                 $request->user()?->id
             );
@@ -221,12 +214,7 @@ class MyLeaveController extends Controller
         }
 
         DB::transaction(function () use ($item, $request) {
-            $before = [
-                'status' => $item->status,
-                'approved_timeoff_id' => $item->approved_timeoff_id,
-                'day_type' => $item->day_type,
-                'total_days' => (float) $item->days,
-            ];
+            $before = $this->leaveService->snapshotLeaveRequest($item);
 
             if ($item->approvedTimeoff) {
                 $item->approvedTimeoff->delete();
@@ -241,12 +229,7 @@ class MyLeaveController extends Controller
                 (int) $item->id,
                 'cancelled',
                 $before,
-                [
-                    'status' => $item->status,
-                    'approved_timeoff_id' => $item->approved_timeoff_id,
-                    'day_type' => $item->day_type,
-                    'total_days' => (float) $item->days,
-                ],
+                $this->leaveService->snapshotLeaveRequest($item->fresh()),
                 'Cancelled by staff.',
                 $request->user()?->id
             );

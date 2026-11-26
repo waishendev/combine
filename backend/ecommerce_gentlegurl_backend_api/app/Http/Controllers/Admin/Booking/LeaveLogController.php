@@ -58,7 +58,7 @@ class LeaveLogController extends Controller
                 'staff:id,name',
                 'creator:id,name',
                 'storeLocation:id,name',
-                'leaveRequest:id,store_location_id',
+                'leaveRequest:id,store_location_id,leave_type,day_type,start_date,end_date,days,reason,status',
                 'leaveRequest.storeLocation:id,name',
             ]);
 

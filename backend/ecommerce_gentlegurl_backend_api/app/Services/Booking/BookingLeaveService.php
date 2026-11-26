@@ -262,13 +262,7 @@ class BookingLeaveService
             (int) $item->id,
             'approved',
             null,
-            [
-                'status' => $item->status,
-                'leave_type' => $item->leave_type,
-                'day_type' => $item->day_type,
-                'total_days' => (float) $item->days,
-                'approved_timeoff_id' => $item->approved_timeoff_id,
-            ],
+            $this->snapshotLeaveRequest($item->fresh()),
             $adminRemark,
             $actorUserId
         );
@@ -724,6 +718,7 @@ class BookingLeaveService
             'leave_type' => (string) $item->leave_type,
             'request_kind' => (string) ($item->request_kind ?? 'new'),
             'status' => (string) $item->status,
+            'day_type' => (string) ($item->day_type ?: 'full_day'),
             'start_date' => (string) $item->start_date,
             'end_date' => (string) $item->end_date,
             'reason' => $item->reason,

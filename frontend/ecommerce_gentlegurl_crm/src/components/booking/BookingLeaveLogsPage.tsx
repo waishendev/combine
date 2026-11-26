@@ -24,7 +24,18 @@ type LeaveLogRow = {
   staff?: { id: number; name: string }
   creator?: { id: number; name: string }
   store_location?: { id: number; name: string } | null
-  leave_request?: { store_location_id: number | null; store_location?: { id: number; name: string } | null } | null
+  leave_request?: {
+    id?: number
+    store_location_id: number | null
+    leave_type?: string | null
+    day_type?: string | null
+    start_date?: string | null
+    end_date?: string | null
+    days?: number | null
+    reason?: string | null
+    status?: string | null
+    store_location?: { id: number; name: string } | null
+  } | null
 }
 
 type StaffOption = { staff_id: number; staff_name: string }
@@ -54,12 +65,270 @@ const ACTION_BADGE: Record<ActionType, string> = {
   updated: 'bg-indigo-100 text-indigo-700',
 }
 
+const LEAVE_TYPE_LABEL: Record<string, string> = {
+  annual: 'Annual Leave',
+  mc: 'Medical Leave (MC)',
+  emergency: 'Emergency Leave',
+  unpaid: 'Unpaid Leave',
+  off_day: 'Off Day',
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  pending: 'Pending',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  cancelled: 'Cancelled',
+}
+
+const REQUEST_KIND_LABEL: Record<string, string> = {
+  new: 'New Request',
+  date_change: 'Date Change',
+}
+
+const DAY_TYPE_LABEL: Record<string, string> = {
+  full_day: 'Full Day',
+  half_day_am: 'Half Day (AM)',
+  half_day_pm: 'Half Day (PM)',
+}
+
+const FIELD_LABEL: Record<string, string> = {
+  leave_type: 'Leave Type',
+  request_kind: 'Request Kind',
+  status: 'Status',
+  start_date: 'Start Date',
+  end_date: 'End Date',
+  original_start_date: 'Original Start Date',
+  original_end_date: 'Original End Date',
+  reason: 'Reason',
+  change_reason: 'Change Reason',
+  date_change_pending: 'Date Change Pending',
+  total_days: 'Total Days',
+  day_type: 'Day Type',
+  entitled_days: 'Entitled Days',
+  admin_remark: 'Admin Remark',
+  store_location_id: 'Branch ID',
+  approved_timeoff_id: 'Time Off ID',
+  source_leave_request_id: 'Source Leave Request',
+  reviewed_by_user_id: 'Reviewed By (User ID)',
+  scope: 'Scope',
+  target_month: 'Target Month',
+  target_year: 'Target Year',
+  days_of_week: 'Days of Week',
+  weekday_labels: 'Weekdays',
+  created_count: 'Created Count',
+  skipped_count: 'Skipped Count',
+  created_dates: 'Created Dates',
+  skipped_dates: 'Skipped Dates',
+  created_ids: 'Created IDs',
+  cancelled_ids: 'Cancelled IDs',
+  reverted_at: 'Reverted At',
+}
+
+const FIELD_ORDER = [
+  'leave_type',
+  'request_kind',
+  'status',
+  'day_type',
+  'start_date',
+  'end_date',
+  'original_start_date',
+  'original_end_date',
+  'total_days',
+  'entitled_days',
+  'reason',
+  'change_reason',
+  'admin_remark',
+  'date_change_pending',
+  'store_location_id',
+  'scope',
+  'target_month',
+  'target_year',
+  'weekday_labels',
+  'days_of_week',
+  'created_count',
+  'skipped_count',
+  'created_dates',
+  'skipped_dates',
+  'created_ids',
+  'cancelled_ids',
+  'reverted_at',
+  'approved_timeoff_id',
+  'source_leave_request_id',
+  'reviewed_by_user_id',
+]
+
+/** Friendly change rows for everyone (hide internal IDs / infra-only noise). */
+const PUBLIC_CHANGE_FIELDS = new Set([
+  'leave_type',
+  'request_kind',
+  'status',
+  'day_type',
+  'start_date',
+  'end_date',
+  'original_start_date',
+  'original_end_date',
+  'total_days',
+  'entitled_days',
+  'reason',
+  'change_reason',
+  'admin_remark',
+  'date_change_pending',
+])
+
 const readNumberField = (value: unknown, key: string): number | null => {
   if (!value || typeof value !== 'object') return null
   const v = (value as Record<string, unknown>)[key]
   const n = typeof v === 'number' ? v : Number(v)
   return Number.isFinite(n) ? n : null
 }
+
+const asRecord = (value: unknown): Record<string, unknown> | null => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  return value as Record<string, unknown>
+}
+
+const humanizeKey = (key: string): string =>
+  FIELD_LABEL[key] ?? key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+
+const formatDateValue = (value: string): string => {
+  const trimmed = value.trim()
+  const datePart = trimmed.slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+    // Still try YYYY-MM-DD prefix from datetime strings.
+    if (!/^\d{4}-\d{2}-\d{2}/.test(datePart)) return trimmed
+  }
+  const [year, month, day] = datePart.split('-').map(Number)
+  if (!year || !month || !day) return datePart
+  const date = new Date(year, month - 1, day)
+  if (Number.isNaN(date.getTime())) return datePart
+
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(date)
+}
+
+const formatLeaveLogFieldValue = (key: string, value: unknown): string => {
+  if (value === null || value === undefined || value === '') return '—'
+
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+
+  if (Array.isArray(value)) {
+    if (value.length === 0) return '—'
+    if (key === 'weekday_labels' || key === 'created_dates' || key === 'skipped_dates') {
+      return value.map((item) => String(item)).join(', ')
+    }
+    return value.map((item) => String(item)).join(', ')
+  }
+
+  if (typeof value === 'number') {
+    if (key === 'total_days' || key === 'entitled_days') {
+      return Number.isInteger(value) ? String(value) : value.toFixed(1)
+    }
+    return String(value)
+  }
+
+  if (typeof value === 'string') {
+    if (key === 'leave_type') return LEAVE_TYPE_LABEL[value] ?? value
+    if (key === 'status') return STATUS_LABEL[value] ?? value
+    if (key === 'request_kind') return REQUEST_KIND_LABEL[value] ?? value
+    if (key === 'day_type') return DAY_TYPE_LABEL[value] ?? value
+    if (key === 'scope') return value === 'month' ? 'Month' : value === 'year' ? 'Year' : value
+    if (key.endsWith('_date') || key.endsWith('_at')) return formatDateValue(value)
+    return value
+  }
+
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return String(value)
+  }
+}
+
+const orderedKeys = (record: Record<string, unknown>): string[] => {
+  const keys = Object.keys(record)
+  const ranked = FIELD_ORDER.filter((key) => keys.includes(key))
+  const rest = keys.filter((key) => !FIELD_ORDER.includes(key)).sort()
+  return [...ranked, ...rest]
+}
+
+const valuesEqual = (a: unknown, b: unknown): boolean => {
+  if (Object.is(a, b)) return true
+  try {
+    return JSON.stringify(a) === JSON.stringify(b)
+  } catch {
+    return false
+  }
+}
+
+type LeaveLogChangeRow = {
+  key: string
+  label: string
+  before: string
+  after: string
+  changed: boolean
+}
+
+const buildLeaveLogChangeRows = (before: unknown, after: unknown): LeaveLogChangeRow[] => {
+  const beforeRecord = asRecord(before)
+  const afterRecord = asRecord(after)
+  if (!beforeRecord && !afterRecord) return []
+
+  const keys = orderedKeys({ ...(beforeRecord ?? {}), ...(afterRecord ?? {}) })
+  return keys.map((key) => {
+    const beforeRaw = beforeRecord ? beforeRecord[key] : undefined
+    const afterRaw = afterRecord ? afterRecord[key] : undefined
+    return {
+      key,
+      label: humanizeKey(key),
+      before: beforeRecord ? formatLeaveLogFieldValue(key, beforeRaw) : '—',
+      after: afterRecord ? formatLeaveLogFieldValue(key, afterRaw) : '—',
+      changed: !valuesEqual(beforeRaw, afterRaw),
+    }
+  })
+}
+
+const LeaveLogValueTable = ({
+  title,
+  value,
+  emptyLabel = 'No data',
+}: {
+  title: string
+  value: unknown
+  emptyLabel?: string
+}) => {
+  const record = asRecord(value)
+  const rows = record ? orderedKeys(record).map((key) => ({
+    key,
+    label: humanizeKey(key),
+    display: formatLeaveLogFieldValue(key, record[key]),
+  })) : []
+
+  return (
+    <section className="rounded border border-gray-200">
+      <div className="border-b border-gray-200 bg-gray-50 px-4 py-3">
+        <p className="text-sm font-semibold text-gray-900">{title}</p>
+      </div>
+      <div className="px-4 py-3">
+        {rows.length === 0 ? (
+          <p className="text-sm text-slate-500">{emptyLabel}</p>
+        ) : (
+          <dl className="divide-y divide-slate-100">
+            {rows.map((row) => (
+              <div key={row.key} className="grid grid-cols-1 gap-1 py-2 sm:grid-cols-[10rem_1fr] sm:gap-3">
+                <dt className="text-xs font-medium text-slate-500">{row.label}</dt>
+                <dd className="text-sm text-slate-800 break-words">{row.display}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
+    </section>
+  )
+}
+
+const RAW_LOGS_PERMISSION = 'booking.leave.logs.raw'
 
 const branchNameForLog = (row: LeaveLogRow): string =>
   row.store_location?.name
@@ -81,6 +350,209 @@ const getAdjustedLabelAndBadge = (row: LeaveLogRow): { label: string; badge: str
   }
 
   return { label: 'Adjust', badge: ACTION_BADGE.adjusted }
+}
+
+const leaveRequestFallbackField = (row: LeaveLogRow, key: string): unknown => {
+  const leave = row.leave_request
+  if (!leave) return undefined
+  switch (key) {
+    case 'leave_type':
+      return leave.leave_type
+    case 'day_type':
+      return leave.day_type
+    case 'start_date':
+      return leave.start_date
+    case 'end_date':
+      return leave.end_date
+    case 'total_days':
+      return leave.days
+    case 'reason':
+      return leave.reason
+    case 'status':
+      return leave.status
+    default:
+      return undefined
+  }
+}
+
+const readMergedField = (row: LeaveLogRow, key: string): unknown => {
+  const after = asRecord(row.after_value)
+  const before = asRecord(row.before_value)
+  const afterValue = after?.[key]
+  if (afterValue !== null && afterValue !== undefined && afterValue !== '') return afterValue
+  const beforeValue = before?.[key]
+  if (beforeValue !== null && beforeValue !== undefined && beforeValue !== '') return beforeValue
+  return leaveRequestFallbackField(row, key)
+}
+
+const formatOptionalField = (row: LeaveLogRow, key: string): string | null => {
+  const raw = readMergedField(row, key)
+  if (raw === null || raw === undefined || raw === '') return null
+  const formatted = formatLeaveLogFieldValue(key, raw)
+  return formatted === '—' ? null : formatted
+}
+
+const buildFriendlyHeadline = (row: LeaveLogRow): string => {
+  const leaveType = formatOptionalField(row, 'leave_type')
+  const requestKind = String(readMergedField(row, 'request_kind') ?? '')
+  const isDateChange = requestKind === 'date_change'
+
+  switch (row.action_type) {
+    case 'created':
+      if (isDateChange) return 'Requested a date change'
+      return leaveType ? `Applied for ${leaveType}` : 'Leave request created'
+    case 'approved':
+      if (isDateChange) return 'Approved date change'
+      return leaveType ? `Approved ${leaveType}` : 'Leave approved'
+    case 'rejected':
+      if (isDateChange) return 'Rejected date change'
+      return leaveType ? `Rejected ${leaveType}` : 'Leave rejected'
+    case 'cancelled':
+      if (isDateChange) return 'Cancelled date change'
+      return leaveType ? `Cancelled ${leaveType}` : 'Leave cancelled'
+    case 'updated': {
+      const beforeStart = formatLeaveLogFieldValue('start_date', asRecord(row.before_value)?.start_date)
+      const beforeEnd = formatLeaveLogFieldValue('end_date', asRecord(row.before_value)?.end_date)
+      const afterStart = formatLeaveLogFieldValue('start_date', asRecord(row.after_value)?.start_date)
+      const afterEnd = formatLeaveLogFieldValue('end_date', asRecord(row.after_value)?.end_date)
+      if (
+        beforeStart !== '—' && afterStart !== '—'
+        && (beforeStart !== afterStart || beforeEnd !== afterEnd)
+      ) {
+        return leaveType ? `Updated ${leaveType} dates` : 'Updated leave dates'
+      }
+      return leaveType ? `Updated ${leaveType}` : 'Leave updated'
+    }
+    case 'adjusted':
+      return leaveType ? `Adjusted ${leaveType} balance` : 'Leave balance adjusted'
+    default:
+      return ACTION_LABEL[row.action_type] ?? 'Leave log'
+  }
+}
+
+type FriendlyDetailItem = { label: string; value: string }
+
+const ACTOR_LABEL: Record<ActionType, string> = {
+  created: 'Created by',
+  approved: 'Approved by',
+  rejected: 'Rejected by',
+  cancelled: 'Cancelled by',
+  adjusted: 'Adjusted by',
+  updated: 'Updated by',
+}
+
+const formatDateRange = (start: string | null, end: string | null): string | null => {
+  if (!start) return null
+  if (!end || start === end) return start
+  return `${start} → ${end}`
+}
+
+const readFormattedDateField = (value: unknown, key: string): string | null => {
+  const record = asRecord(value)
+  if (!record) return null
+  const raw = record[key]
+  if (raw === null || raw === undefined || raw === '') return null
+  const formatted = formatLeaveLogFieldValue(key, raw)
+  return formatted === '—' ? null : formatted
+}
+
+const buildFriendlyDateValue = (row: LeaveLogRow): string | null => {
+  if (row.action_type === 'updated') {
+    const beforeRange = formatDateRange(
+      readFormattedDateField(row.before_value, 'start_date'),
+      readFormattedDateField(row.before_value, 'end_date'),
+    )
+    const afterRange = formatDateRange(
+      readFormattedDateField(row.after_value, 'start_date'),
+      readFormattedDateField(row.after_value, 'end_date'),
+    )
+
+    if (beforeRange && afterRange && beforeRange !== afterRange) {
+      return `${beforeRange} → ${afterRange}`
+    }
+    return afterRange ?? beforeRange
+  }
+
+  return formatDateRange(
+    formatOptionalField(row, 'start_date'),
+    formatOptionalField(row, 'end_date'),
+  )
+}
+
+const buildFriendlySummary = (row: LeaveLogRow) => {
+  const leaveTypeRaw = String(readMergedField(row, 'leave_type') ?? '')
+  const leaveType = formatOptionalField(row, 'leave_type')
+  const dayTypeRaw = String(readMergedField(row, 'day_type') ?? '')
+  const dayTypeFormatted = formatOptionalField(row, 'day_type')
+  // Annual / MC / emergency / unpaid do not use half-day scheduling in practice.
+  const showDayType = Boolean(
+    dayTypeFormatted
+    && (leaveTypeRaw === 'off_day' || dayTypeRaw === 'half_day_am' || dayTypeRaw === 'half_day_pm'),
+  )
+  const totalDays = formatOptionalField(row, 'total_days')
+  const reason = formatOptionalField(row, 'reason')
+  const changeReason = formatOptionalField(row, 'change_reason')
+  const dateValue = buildFriendlyDateValue(row)
+    ?? formatDateRange(
+      formatOptionalField(row, 'start_date'),
+      formatOptionalField(row, 'end_date'),
+    )
+
+  let entitledDays: string | null = null
+  if (row.action_type === 'adjusted') {
+    const beforeEntitled = formatLeaveLogFieldValue('entitled_days', asRecord(row.before_value)?.entitled_days)
+    const afterEntitled = formatLeaveLogFieldValue('entitled_days', asRecord(row.after_value)?.entitled_days)
+    if (beforeEntitled !== '—' || afterEntitled !== '—') {
+      entitledDays = beforeEntitled === afterEntitled
+        ? afterEntitled
+        : `${beforeEntitled} → ${afterEntitled}`
+    }
+  }
+
+  return {
+    staff: row.staff?.name ?? `Staff #${row.staff_id}`,
+    branch: branchNameForLog(row),
+    dateValue,
+    leaveType,
+    dayType: showDayType ? dayTypeFormatted : null,
+    totalDays: entitledDays ?? totalDays,
+    totalDaysLabel: entitledDays ? 'Entitled Days' : 'Total Days',
+    reason,
+    changeReason,
+    actorLabel: ACTOR_LABEL[row.action_type] ?? 'By',
+    actorName: row.creator?.name ?? '—',
+    loggedAt: formatDateTime12Hour(row.created_at) || '—',
+  }
+}
+
+const DetailPair = ({
+  left,
+  right,
+}: {
+  left: FriendlyDetailItem | null
+  right: FriendlyDetailItem | null
+}) => {
+  if (!left && !right) return null
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
+      <div>
+        {left ? (
+          <>
+            <p className="text-xs text-slate-500">{left.label}</p>
+            <p className="mt-0.5 text-sm font-medium text-slate-900 break-words">{left.value}</p>
+          </>
+        ) : null}
+      </div>
+      <div>
+        {right ? (
+          <>
+            <p className="text-xs text-slate-500">{right.label}</p>
+            <p className="mt-0.5 text-sm font-medium text-slate-900 break-words">{right.value}</p>
+          </>
+        ) : null}
+      </div>
+    </div>
+  )
 }
 
 const extractPaginated = (payload: unknown): { rows: LeaveLogRow[]; meta: PaginationMeta } => {
@@ -139,8 +611,13 @@ const emptyLeaveLogFilters: LeaveLogFilterValues = {
   toDate: '',
 }
 
-export default function BookingLeaveLogsPage() {
+type BookingLeaveLogsPageProps = {
+  permissions?: string[]
+}
+
+export default function BookingLeaveLogsPage({ permissions = [] }: BookingLeaveLogsPageProps) {
   const { selectedBranchId, isAllBranches } = useBranch()
+  const canViewRaw = permissions.includes(RAW_LOGS_PERMISSION)
   const [rows, setRows] = useState<LeaveLogRow[]>([])
   const [staffOptions, setStaffOptions] = useState<StaffOption[]>([])
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false)
@@ -196,16 +673,6 @@ export default function BookingLeaveLogsPage() {
     void loadRows()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, pageSize, filters, selectedBranchId])
-
-  const prettyJson = (value: unknown) => {
-    if (value === null || value === undefined) return '-'
-    if (typeof value === 'string') return value
-    try {
-      return JSON.stringify(value, null, 2)
-    } catch {
-      return String(value)
-    }
-  }
 
   const pageInfo = useMemo(() => {
     if (meta.total === 0) return '0 logs'
@@ -439,32 +906,30 @@ export default function BookingLeaveLogsPage() {
               <th className="px-4 py-2 font-semibold text-left text-gray-600">Created At</th>
               <th className="px-4 py-2 font-semibold text-left text-gray-600">Staff</th>
               {isAllBranches && <th className="px-4 py-2 font-semibold text-left text-gray-600">Branch</th>}
-              <th className="px-4 py-2 font-semibold text-left text-gray-600">Action</th>
-              <th className="px-4 py-2 font-semibold text-left text-gray-600">Remark</th>
-              <th className="px-4 py-2 font-semibold text-left text-gray-600">Created By</th>
+              <th className="px-4 py-2 font-semibold text-left text-gray-600 whitespace-nowrap">Action</th>
+              <th className="px-4 py-2 font-semibold text-left text-gray-600">By</th>
               <th className="px-4 py-2 font-semibold text-left text-gray-600">ACTION</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
-              <TableEmptyState colSpan={isAllBranches ? 7 : 6} message="No leave logs found." />
+              <TableEmptyState colSpan={isAllBranches ? 6 : 5} message="No leave logs found." />
             ) : (
               rows.map((row) => (
                 <tr key={row.id} className="border-b border-slate-100 align-top">
                   <td className="px-4 py-2">{formatDateTime12Hour(row.created_at) || '—'}</td>
                   <td className="px-4 py-2">{row.staff?.name ?? `Staff #${row.staff_id}`}</td>
                   {isAllBranches && <td className="px-4 py-2">{branchNameForLog(row)}</td>}
-                  <td className="px-4 py-2">
+                  <td className="px-4 py-2 whitespace-nowrap">
                     {(() => {
                       const view = getAdjustedLabelAndBadge(row)
                       return (
-                        <span className={`rounded-full px-2 py-1 text-xs font-medium ${view.badge}`}>
+                        <span className={`inline-flex w-fit items-center rounded-full px-2 py-1 text-xs font-medium ${view.badge}`}>
                           {view.label}
                         </span>
                       )
                     })()}
                   </td>
-                  <td className="px-4 py-2">{row.remark || '-'}</td>
                   <td className="px-4 py-2">{row.creator?.name ?? '-'}</td>
                   <td className="px-4 py-2">
                     <button
@@ -504,7 +969,7 @@ export default function BookingLeaveLogsPage() {
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4">
-              <h3 className="text-sm font-semibold text-gray-900">Leave Log </h3>
+              <h3 className="text-sm font-semibold text-gray-900">Leave Log</h3>
               <button
                 type="button"
                 className="text-gray-500 hover:text-gray-700"
@@ -516,72 +981,121 @@ export default function BookingLeaveLogsPage() {
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
               <div className="space-y-5">
-                <section className="rounded border border-gray-200">
-                  <div className="border-b border-gray-200 bg-gray-50 px-4 py-3">
-                    <p className="text-sm font-semibold text-gray-900">Summary</p>
-                  </div>
-                  <div className="px-4 py-3 text-sm text-gray-700">
-                    <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                      <div>
-                        <p className="text-xs text-slate-500">Created at</p>
-                        <p className="font-medium">{formatDateTime12Hour(detailsRow.created_at) || '—'}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-slate-500">Staff</p>
-                        <p className="font-medium">{detailsRow.staff?.name ?? `Staff #${detailsRow.staff_id}`}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-slate-500">Branch</p>
-                        <p className="font-medium">{branchNameForLog(detailsRow)}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-slate-500">Leave request</p>
-                        <p className="font-medium">{detailsRow.leave_request_id ?? '—'}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-slate-500">Action</p>
-                        {(() => {
-                          const view = getAdjustedLabelAndBadge(detailsRow)
-                          return (
-                            <span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${view.badge}`}>
-                              {view.label}
-                            </span>
-                          )
-                        })()}
-                      </div>
-                      <div className="md:col-span-2">
-                        <p className="text-xs text-slate-500">Remark</p>
-                        <p className="font-medium">{detailsRow.remark || '—'}</p>
-                      </div>
-                      <div className="md:col-span-2">
-                        <p className="text-xs text-slate-500">Created by</p>
-                        <p className="font-medium">{detailsRow.creator?.name ?? '—'}</p>
-                      </div>
-                    </div>
-                  </div>
-                </section>
+                {(() => {
+                  const actionView = getAdjustedLabelAndBadge(detailsRow)
+                  const summary = buildFriendlySummary(detailsRow)
 
-                <section className="rounded border border-gray-200">
-                  <div className="border-b border-gray-200 bg-gray-50 px-4 py-3">
-                    <p className="text-sm font-semibold text-gray-900">Before Value</p>
-                  </div>
-                  <div className="px-4 py-3">
-                    <pre className="whitespace-pre-wrap break-words text-xs text-slate-700 font-mono overflow-x-auto">
-                      {prettyJson(detailsRow.before_value)}
-                    </pre>
-                  </div>
-                </section>
+                  return (
+                    <section className="overflow-hidden rounded border border-gray-200">
+                      <div className="border-b border-gray-200 bg-gray-50 px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-base font-semibold text-gray-900">{buildFriendlyHeadline(detailsRow)}</p>
+                          <span className={`inline-flex w-fit shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium ${actionView.badge}`}>
+                            {actionView.label}
+                          </span>
+                        </div>
+                      </div>
 
-                <section className="rounded border border-gray-200">
-                  <div className="border-b border-gray-200 bg-gray-50 px-4 py-3">
-                    <p className="text-sm font-semibold text-gray-900">After Value</p>
-                  </div>
-                  <div className="px-4 py-3">
-                    <pre className="whitespace-pre-wrap break-words text-xs text-slate-700 font-mono overflow-x-auto">
-                      {prettyJson(detailsRow.after_value)}
-                    </pre>
-                  </div>
-                </section>
+                      <div className="space-y-4 px-4 py-4">
+                        <DetailPair
+                          left={{ label: 'Staff', value: summary.staff }}
+                          right={{ label: 'Branch', value: summary.branch }}
+                        />
+                        <DetailPair
+                          left={{ label: 'Date', value: summary.dateValue ?? '-' }}
+                          right={{ label: 'Leave Type', value: summary.leaveType ?? '-' }}
+                        />
+                        <DetailPair
+                          left={{ label: 'Day Type', value: summary.dayType ?? '-' }}
+                          right={{ label: summary.totalDaysLabel, value: summary.totalDays ?? '-' }}
+                        />
+                      </div>
+
+                      <div className="border-t border-gray-200 bg-slate-50/60 px-4 py-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
+                          <div>
+                            <p className="text-xs text-slate-500">{summary.actorLabel}</p>
+                            <p className="mt-0.5 text-sm font-medium text-slate-900 break-words">{summary.actorName || '-'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-slate-500">Logged at</p>
+                            <p className="mt-0.5 text-sm font-medium text-slate-900 break-words">{summary.loggedAt || '-'}</p>
+                          </div>
+                        </div>
+                        <div className="mt-3">
+                          <p className="text-xs text-slate-500">Change Reason</p>
+                          <p className="mt-0.5 text-sm font-medium text-slate-900 break-words">{summary.changeReason || '-'}</p>
+                        </div>
+                        <div className="mt-3">
+                          <p className="text-xs text-slate-500">Reason</p>
+                          <p className="mt-0.5 text-sm font-medium text-slate-900 break-words">{summary.reason || '-'}</p>
+                        </div>
+                      </div>
+                    </section>
+                  )
+                })()}
+
+                {(() => {
+                  const hasBefore = asRecord(detailsRow.before_value) !== null
+                  const hasAfter = asRecord(detailsRow.after_value) !== null
+                  if (!hasBefore || !hasAfter) return null
+
+                  const changedRows = buildLeaveLogChangeRows(detailsRow.before_value, detailsRow.after_value)
+                    .filter((row) => row.changed && PUBLIC_CHANGE_FIELDS.has(row.key))
+
+                  if (changedRows.length === 0) return null
+
+                  return (
+                    <section className="rounded border border-gray-200">
+                      <div className="border-b border-gray-200 bg-gray-50 px-4 py-3">
+                        <p className="text-sm font-semibold text-gray-900">
+                          Changes ({changedRows.length})
+                        </p>
+                      </div>
+                      <div className="px-4 py-3">
+                        <div className="overflow-hidden rounded border border-slate-200">
+                          <table className="min-w-full text-sm">
+                            <thead>
+                              <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                                <th className="px-3 py-2 font-semibold">Field</th>
+                                <th className="px-3 py-2 font-semibold text-rose-500">Before</th>
+                                <th className="px-3 py-2 font-semibold text-emerald-600">After</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {changedRows.map((row) => (
+                                <tr key={row.key}>
+                                  <td className="px-3 py-2 font-medium text-slate-700">{row.label}</td>
+                                  <td className="px-3 py-2 break-words bg-rose-50/40 text-rose-700">{row.before}</td>
+                                  <td className="px-3 py-2 break-words bg-emerald-50/40 text-emerald-700">{row.after}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </section>
+                  )
+                })()}
+
+                {canViewRaw && (() => {
+                  const hasBefore = asRecord(detailsRow.before_value) !== null
+                  const hasAfter = asRecord(detailsRow.after_value) !== null
+
+                  return (
+                    <>
+                      {hasBefore && (
+                        <LeaveLogValueTable title="Before (raw)" value={detailsRow.before_value} emptyLabel="No before data" />
+                      )}
+                      {hasAfter && (
+                        <LeaveLogValueTable title="After (raw)" value={detailsRow.after_value} emptyLabel="No after data" />
+                      )}
+                      {!hasBefore && !hasAfter && (
+                        <p className="text-sm text-slate-500">No raw before/after details for this log.</p>
+                      )}
+                    </>
+                  )
+                })()}
               </div>
             </div>
           </aside>

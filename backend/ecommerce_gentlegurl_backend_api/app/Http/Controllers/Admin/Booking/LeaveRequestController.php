@@ -623,14 +623,7 @@ class LeaveRequestController extends Controller
         }
 
         DB::transaction(function () use ($item, $data, $request) {
-            $before = [
-                'status' => $item->status,
-                'day_type' => $item->day_type,
-                'total_days' => (float) $item->days,
-                'admin_remark' => $item->admin_remark,
-                'reviewed_by_user_id' => $item->reviewed_by_user_id,
-                'approved_timeoff_id' => $item->approved_timeoff_id,
-            ];
+            $before = $this->leaveService->snapshotLeaveRequest($item);
 
             if ($data['status'] === 'approved') {
                 [$startAt, $endAt] = $this->leaveService->resolveTimeoffWindow(
@@ -663,14 +656,7 @@ class LeaveRequestController extends Controller
                 (int) $item->id,
                 $data['status'] === 'approved' ? 'approved' : 'rejected',
                 $before,
-                [
-                    'status' => $item->status,
-                    'day_type' => $item->day_type,
-                    'total_days' => (float) $item->days,
-                    'admin_remark' => $item->admin_remark,
-                    'reviewed_by_user_id' => $item->reviewed_by_user_id,
-                    'approved_timeoff_id' => $item->approved_timeoff_id,
-                ],
+                $this->leaveService->snapshotLeaveRequest($item->fresh()),
                 $item->admin_remark,
                 $request->user()?->id
             );

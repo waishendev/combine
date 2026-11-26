@@ -152,6 +152,7 @@ class PermissionSeeder extends Seeder
                 'reports.view',
                 'logs.view',
                 'leave.logs.view',
+                'leave.logs.raw',
                 'off_day_generations.view',
                 'settings.view',
                 'settings.update',
