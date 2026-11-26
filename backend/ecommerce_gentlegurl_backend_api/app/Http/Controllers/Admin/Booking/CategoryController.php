@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin\Booking;
 
 use App\Http\Controllers\Controller;
 use App\Models\Booking\BookingProductCategory;
+use App\Models\Booking\BookingService;
 use App\Models\Booking\BookingServiceCategory;
 use App\Services\Booking\BookingServiceCategoryProductLinkService;
 use Illuminate\Http\Request;
@@ -340,6 +341,120 @@ class CategoryController extends Controller
         }
 
         return $this->respond($this->formatCategory($category->fresh()));
+    }
+
+    /** Services attached to a category, ordered by pivot sort_order (shop display order). */
+    public function services(int $id)
+    {
+        $category = BookingServiceCategory::query()->findOrFail($id);
+
+        $services = $category->services()
+            ->get([
+                'booking_services.id',
+                'booking_services.name',
+                'booking_services.cn_name',
+                'booking_services.service_type',
+                'booking_services.is_active',
+                'booking_services.image_path',
+                'booking_services.duration_min',
+                'booking_services.service_price',
+            ]);
+
+        return $this->respond([
+            'category' => $this->formatCategory($category),
+            'services' => $services->map(fn (BookingService $service) => [
+                'id' => (int) $service->id,
+                'name' => $service->name,
+                'cn_name' => $service->cn_name,
+                'service_type' => $service->service_type,
+                'is_active' => (bool) $service->is_active,
+                'image_path' => $service->image_path,
+                'image_url' => $service->image_url,
+                'duration_min' => (int) $service->duration_min,
+                'service_price' => $service->service_price,
+                'sort_order' => (int) ($service->pivot->sort_order ?? 0),
+            ])->values(),
+        ]);
+    }
+
+    public function moveServiceUp(int $id, int $serviceId)
+    {
+        return $this->respond($this->swapCategoryServiceOrder($id, $serviceId, 'up'));
+    }
+
+    public function moveServiceDown(int $id, int $serviceId)
+    {
+        return $this->respond($this->swapCategoryServiceOrder($id, $serviceId, 'down'));
+    }
+
+    /**
+     * @return array{category: array<string, mixed>, services: list<array<string, mixed>>}
+     */
+    private function swapCategoryServiceOrder(int $categoryId, int $serviceId, string $direction): array
+    {
+        $category = BookingServiceCategory::query()->findOrFail($categoryId);
+
+        $current = DB::table('booking_service_category_service')
+            ->where('booking_service_category_id', $categoryId)
+            ->where('booking_service_id', $serviceId)
+            ->first();
+
+        abort_unless($current, 404, 'Service is not in this category.');
+
+        $swapQuery = DB::table('booking_service_category_service')
+            ->where('booking_service_category_id', $categoryId);
+
+        if ($direction === 'up') {
+            $swap = $swapQuery
+                ->where('sort_order', '<', (int) $current->sort_order)
+                ->orderByDesc('sort_order')
+                ->first();
+        } else {
+            $swap = $swapQuery
+                ->where('sort_order', '>', (int) $current->sort_order)
+                ->orderBy('sort_order')
+                ->first();
+        }
+
+        if ($swap) {
+            DB::table('booking_service_category_service')
+                ->where('booking_service_category_id', $categoryId)
+                ->where('booking_service_id', $current->booking_service_id)
+                ->update(['sort_order' => (int) $swap->sort_order]);
+
+            DB::table('booking_service_category_service')
+                ->where('booking_service_category_id', $categoryId)
+                ->where('booking_service_id', $swap->booking_service_id)
+                ->update(['sort_order' => (int) $current->sort_order]);
+        }
+
+        $services = $category->services()
+            ->get([
+                'booking_services.id',
+                'booking_services.name',
+                'booking_services.cn_name',
+                'booking_services.service_type',
+                'booking_services.is_active',
+                'booking_services.image_path',
+                'booking_services.duration_min',
+                'booking_services.service_price',
+            ]);
+
+        return [
+            'category' => $this->formatCategory($category),
+            'services' => $services->map(fn (BookingService $service) => [
+                'id' => (int) $service->id,
+                'name' => $service->name,
+                'cn_name' => $service->cn_name,
+                'service_type' => $service->service_type,
+                'is_active' => (bool) $service->is_active,
+                'image_path' => $service->image_path,
+                'image_url' => $service->image_url,
+                'duration_min' => (int) $service->duration_min,
+                'service_price' => $service->service_price,
+                'sort_order' => (int) ($service->pivot->sort_order ?? 0),
+            ])->values()->all(),
+        ];
     }
 
     public function exportCsv(Request $request)

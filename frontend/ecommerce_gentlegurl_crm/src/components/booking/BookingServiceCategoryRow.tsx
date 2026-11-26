@@ -15,11 +15,13 @@ interface BookingServiceCategoryRowProps {
   selected?: boolean
   canUpdate?: boolean
   canDelete?: boolean
+  canViewServices?: boolean
   isFirst?: boolean
   isLast?: boolean
   onSelectChange?: (category: BookingServiceCategoryRowData, checked: boolean) => void
   onEdit?: (category: BookingServiceCategoryRowData) => void
   onDelete?: (category: BookingServiceCategoryRowData) => void
+  onViewServices?: (category: BookingServiceCategoryRowData) => void
   onMoveUp?: (category: BookingServiceCategoryRowData) => void
   onMoveDown?: (category: BookingServiceCategoryRowData) => void
 }
@@ -32,15 +34,18 @@ export default function BookingServiceCategoryRow({
   selected = false,
   canUpdate = false,
   canDelete = false,
+  canViewServices = false,
   isFirst = false,
   isLast = false,
   onSelectChange,
   onEdit,
   onDelete,
+  onViewServices,
   onMoveUp,
   onMoveDown,
 }: BookingServiceCategoryRowProps) {
   const { t } = useI18n()
+  const showRowActions = showActions || canViewServices
   return (
     <tr className="text-sm">
       {showSelection && (
@@ -111,9 +116,20 @@ export default function BookingServiceCategoryRow({
         />
       </td>
       {showBranches && <td className="px-4 py-2 border border-gray-200">{category.branchNames?.join(', ') || 'Unassigned'}</td>}
-      {showActions && (
+      {showRowActions && (
         <td className="px-4 py-2 border border-gray-200">
           <div className="flex items-center gap-2">
+            {canViewServices && (
+              <button
+                type="button"
+                onClick={() => onViewServices?.(category)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded bg-emerald-500 text-white hover:bg-emerald-600"
+                aria-label="View services"
+                title="View services"
+              >
+                <i className="fa-solid fa-eye" />
+              </button>
+            )}
             {canUpdate && (
               <button
                 type="button"

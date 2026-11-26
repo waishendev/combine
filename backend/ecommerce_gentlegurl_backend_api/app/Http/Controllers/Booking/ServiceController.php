@@ -41,19 +41,39 @@ class ServiceController extends Controller
     public function index(Request $request)
     {
         $storeLocationId = $this->validatedBookingBranchId($request);
-        $services = BookingService::query()
+        $categoryId = $request->filled('category_id') ? (int) $request->integer('category_id') : 0;
+
+        $servicesQuery = BookingService::query()
             ->with(['categories' => fn ($query) => $query->where('is_active', true)])
-            ->eligibleAtBranch($storeLocationId)
-            ->when($request->filled('category_id'), function ($query) use ($request) {
-                $categoryId = (int) $request->integer('category_id');
-                if ($categoryId > 0) {
-                    $query->whereHas('categories', fn ($categoryQuery) => $categoryQuery
-                        ->where('booking_service_categories.id', $categoryId)
-                        ->where('is_active', true));
-                }
-            })
-            ->orderBy('name')
-            ->get([
+            ->eligibleAtBranch($storeLocationId);
+
+        if ($categoryId > 0) {
+            // Shop picks a category first — order by that category's pivot sort_order.
+            $servicesQuery
+                ->join(
+                    'booking_service_category_service as category_pivot',
+                    'category_pivot.booking_service_id',
+                    '=',
+                    'booking_services.id'
+                )
+                ->where('category_pivot.booking_service_category_id', $categoryId)
+                ->whereHas('categories', fn ($categoryQuery) => $categoryQuery
+                    ->where('booking_service_categories.id', $categoryId)
+                    ->where('is_active', true))
+                ->orderBy('category_pivot.sort_order')
+                ->orderBy('booking_services.name')
+                ->orderBy('booking_services.id')
+                ->select('booking_services.*');
+        } else {
+            $servicesQuery
+                ->orderBy('sort_order')
+                ->orderBy('name')
+                ->orderBy('id');
+        }
+
+        $services = $categoryId > 0
+            ? $servicesQuery->get()
+            : $servicesQuery->get([
                 'id',
                 'name',
                 'cn_name',
@@ -70,6 +90,7 @@ class ServiceController extends Controller
                 'deposit_amount',
                 'buffer_min',
                 'is_active',
+                'sort_order',
                 'image_path',
             ]);
 
@@ -221,6 +242,7 @@ class ServiceController extends Controller
                 'deposit_amount' => (float) $service->deposit_amount,
                 'buffer_min' => (int) $service->buffer_min,
                 'is_active' => (bool) $service->is_active,
+                'sort_order' => (int) ($service->sort_order ?? 0),
                 'image_path' => $service->image_path,
                 'image_url' => $service->image_url,
                 'primary_slots' => [],

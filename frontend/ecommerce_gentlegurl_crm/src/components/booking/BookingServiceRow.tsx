@@ -23,6 +23,7 @@ export interface BookingServiceRowData {
   deposit_amount: string | number
   buffer_min: number
   isActive: boolean
+  sortOrder?: number | null
   allowPhotoUpload?: boolean
   imagePath?: string
   imageUrl?: string

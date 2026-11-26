@@ -14,7 +14,7 @@ class BookingService extends Model
     use LogsActivity;
 
     protected $fillable = [
-        'name', 'cn_name', 'service_type', 'description', 'image_path', 'linked_booking_product_id', 'service_price', 'price', 'price_mode', 'price_range_min', 'price_range_max', 'is_package_eligible', 'allow_photo_upload', 'duration_min', 'deposit_amount', 'buffer_min', 'is_active', 'rules_json',
+        'name', 'cn_name', 'service_type', 'description', 'image_path', 'linked_booking_product_id', 'service_price', 'price', 'price_mode', 'price_range_min', 'price_range_max', 'is_package_eligible', 'allow_photo_upload', 'duration_min', 'deposit_amount', 'buffer_min', 'is_active', 'sort_order', 'rules_json',
     ];
 
     protected $appends = [
@@ -24,6 +24,7 @@ class BookingService extends Model
     protected $casts = [
         'rules_json' => 'array',
         'is_active' => 'boolean',
+        'sort_order' => 'integer',
         'service_type' => 'string',
         'is_package_eligible' => 'boolean',
         'allow_photo_upload' => 'boolean',
@@ -60,7 +61,7 @@ class BookingService extends Model
             'booking_service_category_service',
             'booking_service_id',
             'booking_service_category_id',
-        )->withTimestamps();
+        )->withPivot('sort_order')->withTimestamps();
     }
 
     public function primarySlots()

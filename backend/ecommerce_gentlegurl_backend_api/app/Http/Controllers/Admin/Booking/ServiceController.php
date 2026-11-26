@@ -63,6 +63,7 @@ class ServiceController extends Controller
                 'allow_photo_upload',
                 'image_path',
                 'linked_booking_product_id',
+                'sort_order',
                 'created_at',
                 'updated_at',
             ])
@@ -100,7 +101,9 @@ class ServiceController extends Controller
                     $query->whereHas('categories', fn ($categoryQuery) => $categoryQuery->where('booking_service_categories.id', $categoryId));
                 }
             })
-            ->latest()
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->orderBy('id')
             ->paginate($perPage);
 
         $services->getCollection()->transform(fn (BookingService $service) => $this->formatService($service, forList: true));
@@ -145,6 +148,7 @@ class ServiceController extends Controller
                     $q->where('is_package_eligible', $eligible);
                 }
             })
+            ->orderBy('sort_order')
             ->orderBy('name')
             ->orderBy('id')
             ->limit($limit);
@@ -276,6 +280,7 @@ class ServiceController extends Controller
         unset($data['store_location_ids'], $data['allowed_staff_ids'], $data['allowed_staff_by_store_location'], $data['primary_slots'], $data['questions'], $data['questions_json'], $data['question_preset_ids'], $data['create_linked_product'], $data['linked_booking_product_id'], $data['category_ids'], $data['category_id']);
 
         $uploadedServiceImagePath = $data['image_path'] ?? null;
+        $data['sort_order'] = ((int) BookingService::query()->max('sort_order')) + 1;
 
         try {
             $service = DB::transaction(function () use (
@@ -567,6 +572,50 @@ class ServiceController extends Controller
                 422,
             );
         }
+    }
+
+    public function moveUp(int $id)
+    {
+        $service = BookingService::query()->findOrFail($id);
+        $swap = BookingService::query()
+            ->where('sort_order', '<', $service->sort_order)
+            ->orderByDesc('sort_order')
+            ->first();
+
+        if ($swap) {
+            $original = $service->sort_order;
+            $service->update(['sort_order' => $swap->sort_order]);
+            $swap->update(['sort_order' => $original]);
+        }
+
+        return $this->respond($this->formatService($service->fresh([
+            'allowedStaffs:id,name',
+            'storeLocations:id,name,code',
+            'categories:id,name,cn_name',
+            'linkedBookingProduct:id,name,cn_name,price,price_mode,price_range_min,price_range_max,is_active,image_path',
+        ]), forList: true));
+    }
+
+    public function moveDown(int $id)
+    {
+        $service = BookingService::query()->findOrFail($id);
+        $swap = BookingService::query()
+            ->where('sort_order', '>', $service->sort_order)
+            ->orderBy('sort_order')
+            ->first();
+
+        if ($swap) {
+            $original = $service->sort_order;
+            $service->update(['sort_order' => $swap->sort_order]);
+            $swap->update(['sort_order' => $original]);
+        }
+
+        return $this->respond($this->formatService($service->fresh([
+            'allowedStaffs:id,name',
+            'storeLocations:id,name,code',
+            'categories:id,name,cn_name',
+            'linkedBookingProduct:id,name,cn_name,price,price_mode,price_range_min,price_range_max,is_active,image_path',
+        ]), forList: true));
     }
 
     public function destroy(Request $request, int $id)
@@ -1037,6 +1086,7 @@ class ServiceController extends Controller
                             'deposit_amount' => $validated['deposit_amount'],
                             'buffer_min' => $validated['buffer_min'] ?? 0,
                             'is_active' => $validated['is_active'],
+                            'sort_order' => ((int) BookingService::query()->max('sort_order')) + 1,
                         ]);
                         $summary['created']++;
                     } else {
@@ -1366,14 +1416,31 @@ class ServiceController extends Controller
 
     private function syncCategories(BookingService $service, array $categoryIds): void
     {
-        $service->categories()->sync(
-            collect($categoryIds)
-                ->map(fn ($id) => (int) $id)
-                ->filter(fn ($id) => $id > 0)
-                ->unique()
-                ->values()
-                ->all()
-        );
+        $targetIds = collect($categoryIds)
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => $id > 0)
+            ->unique()
+            ->values();
+
+        $existingSortOrders = DB::table('booking_service_category_service')
+            ->where('booking_service_id', $service->id)
+            ->pluck('sort_order', 'booking_service_category_id');
+
+        $syncPayload = [];
+        foreach ($targetIds as $categoryId) {
+            if ($existingSortOrders->has($categoryId)) {
+                $syncPayload[$categoryId] = ['sort_order' => (int) $existingSortOrders->get($categoryId)];
+                continue;
+            }
+
+            $nextOrder = ((int) DB::table('booking_service_category_service')
+                ->where('booking_service_category_id', $categoryId)
+                ->max('sort_order')) + 1;
+
+            $syncPayload[$categoryId] = ['sort_order' => $nextOrder];
+        }
+
+        $service->categories()->sync($syncPayload);
     }
 
     private function formatService(BookingService $service, bool $forList = false): array
@@ -1444,6 +1511,7 @@ class ServiceController extends Controller
                 'deposit_amount' => $service->deposit_amount,
                 'buffer_min' => $service->buffer_min,
                 'is_active' => (bool) $service->is_active,
+                'sort_order' => (int) ($service->sort_order ?? 0),
                 'allow_photo_upload' => (bool) $service->allow_photo_upload,
                 'image_path' => $service->image_path,
                 'image_url' => $service->image_url,

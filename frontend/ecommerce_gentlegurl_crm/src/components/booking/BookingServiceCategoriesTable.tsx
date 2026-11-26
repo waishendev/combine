@@ -12,6 +12,7 @@ import BookingServiceCategoryCreateModal from './BookingServiceCategoryCreateMod
 import BookingServiceCategoryEditModal from './BookingServiceCategoryEditModal'
 import BookingServiceCategoryDeleteModal from './BookingServiceCategoryDeleteModal'
 import BookingServiceCategoryBulkUpdateModal from './BookingServiceCategoryBulkUpdateModal'
+import BookingCategoryServicesDrawer from './BookingCategoryServicesDrawer'
 import {
   mapBookingServiceCategoryApiItemToRow,
   type BookingServiceCategoryApiItem,
@@ -68,6 +69,7 @@ export default function BookingServiceCategoriesTable({ permissions }: BookingSe
   const [sortColumn, setSortColumn] = useState<keyof BookingServiceCategoryRowData | null>(null)
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc' | null>(null)
   const [editingCategoryId, setEditingCategoryId] = useState<number | null>(null)
+  const [viewingCategory, setViewingCategory] = useState<BookingServiceCategoryRowData | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<BookingServiceCategoryRowData | null>(null)
   const [movingCategoryId, setMovingCategoryId] = useState<number | null>(null)
   const [isExporting, setIsExporting] = useState(false)
@@ -79,7 +81,8 @@ export default function BookingServiceCategoriesTable({ permissions }: BookingSe
   const canCreate = permissions.includes('booking.services.create')
   const canUpdate = permissions.includes('booking.services.update')
   const canDelete = permissions.includes('booking.services.delete')
-  const showActions = canUpdate || canDelete
+  const canView = permissions.includes('booking.services.view')
+  const showActions = canUpdate || canDelete || canView
   const showSelection = canUpdate
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
@@ -665,6 +668,7 @@ export default function BookingServiceCategoriesTable({ permissions }: BookingSe
                       selected={selectedIds.has(category.id)}
                       canUpdate={canUpdate}
                       canDelete={canDelete}
+                      canViewServices={canView}
                       isFirst={isFirst}
                       isLast={isLast}
                       onSelectChange={(_, checked) => handleToggleSelect(category.id, checked)}
@@ -673,6 +677,9 @@ export default function BookingServiceCategoriesTable({ permissions }: BookingSe
                       }}
                       onDelete={() => {
                         if (canDelete) setDeleteTarget(category)
+                      }}
+                      onViewServices={() => {
+                        if (canView) setViewingCategory(category)
                       }}
                       onMoveUp={() => {
                         if (canUpdate) void runMove('move-up', category)
@@ -690,6 +697,15 @@ export default function BookingServiceCategoriesTable({ permissions }: BookingSe
           </tbody>
         </table>
       </div>
+
+      {viewingCategory && (
+        <BookingCategoryServicesDrawer
+          categoryId={viewingCategory.id}
+          categoryName={viewingCategory.name}
+          canUpdate={canUpdate}
+          onClose={() => setViewingCategory(null)}
+        />
+      )}
 
       {editingCategoryId !== null && (
         <BookingServiceCategoryEditModal

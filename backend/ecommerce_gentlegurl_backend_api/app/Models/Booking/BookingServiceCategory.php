@@ -34,7 +34,7 @@ class BookingServiceCategory extends Model
             'booking_service_category_service',
             'booking_service_category_id',
             'booking_service_id',
-        )->withTimestamps();
+        )->withPivot('sort_order')->withTimestamps()->orderByPivot('sort_order')->orderBy('booking_services.id');
     }
 
     /**

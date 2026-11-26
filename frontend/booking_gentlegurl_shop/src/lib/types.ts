@@ -40,6 +40,7 @@ export type Service = {
   price_range_min?: number | null;
   price_range_max?: number | null;
   category?: string;
+  sort_order?: number;
   image_path?: string | null;
   image_url?: string | null;
   primary_slots?: Array<{ id: number; start_time: string; sort_order: number; is_active: boolean }>;

@@ -22,6 +22,7 @@ export type BookingServiceApiItem = {
   deposit_amount?: string | number | null
   buffer_min?: number | string | null
   is_active?: boolean | number | string | null
+  sort_order?: number | string | null
   allow_photo_upload?: boolean | number | string | null
   image_path?: string | null
   image_url?: string | null
@@ -142,6 +143,12 @@ export const mapBookingServiceApiItemToRow = (item: BookingServiceApiItem): Book
     deposit_amount: depositAmount,
     buffer_min: bufferMin,
     isActive,
+    sortOrder:
+      item.sort_order == null || item.sort_order === ''
+        ? null
+        : Number.isFinite(Number(item.sort_order))
+          ? Number(item.sort_order)
+          : null,
     allowPhotoUpload,
     imagePath: item.image_path ?? '',
     imageUrl: item.image_url ?? item.image_path ?? '',

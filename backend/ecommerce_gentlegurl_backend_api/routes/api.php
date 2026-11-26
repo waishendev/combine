@@ -1703,6 +1703,10 @@ Route::middleware(['api.session', 'auth:web,sanctum'])->prefix('/admin/booking')
     // NEW ENHANCEMENT — booking-services-crm-query-v1 (slim list + options picker + category all=1)
     Route::get('/services/options', [\App\Http\Controllers\Admin\Booking\ServiceController::class, 'options'])
         ->middleware('permission:booking.services.view|booking.services.create|booking.services.update');
+    Route::post('/services/{id}/move-up', [\App\Http\Controllers\Admin\Booking\ServiceController::class, 'moveUp'])
+        ->middleware('permission:booking.services.update');
+    Route::post('/services/{id}/move-down', [\App\Http\Controllers\Admin\Booking\ServiceController::class, 'moveDown'])
+        ->middleware('permission:booking.services.update');
     Route::apiResource('/services', \App\Http\Controllers\Admin\Booking\ServiceController::class);
 
     Route::get('/question-presets', [\App\Http\Controllers\Admin\Booking\QuestionPresetController::class, 'index'])
@@ -1747,6 +1751,12 @@ Route::middleware(['api.session', 'auth:web,sanctum'])->prefix('/admin/booking')
     Route::apiResource('/categories', \App\Http\Controllers\Admin\Booking\CategoryController::class);
     Route::post('/categories/{id}/move-up', [\App\Http\Controllers\Admin\Booking\CategoryController::class, 'moveUp']);
     Route::post('/categories/{id}/move-down', [\App\Http\Controllers\Admin\Booking\CategoryController::class, 'moveDown']);
+    Route::get('/categories/{id}/services', [\App\Http\Controllers\Admin\Booking\CategoryController::class, 'services'])
+        ->middleware('permission:booking.services.view');
+    Route::post('/categories/{id}/services/{serviceId}/move-up', [\App\Http\Controllers\Admin\Booking\CategoryController::class, 'moveServiceUp'])
+        ->middleware('permission:booking.services.update');
+    Route::post('/categories/{id}/services/{serviceId}/move-down', [\App\Http\Controllers\Admin\Booking\CategoryController::class, 'moveServiceDown'])
+        ->middleware('permission:booking.services.update');
     Route::put('/staff-schedules/bulk', [\App\Http\Controllers\Admin\Booking\StaffScheduleController::class, 'bulkUpdate']);
     Route::get('/staff-schedules/export', [\App\Http\Controllers\Admin\Booking\StaffScheduleController::class, 'exportCsv'])
         ->middleware('permission:booking.schedules.view');
