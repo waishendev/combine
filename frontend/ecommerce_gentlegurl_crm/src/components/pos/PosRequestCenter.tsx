@@ -613,6 +613,7 @@ export default function PosRequestCenter({
   const [loading, setLoading] = useState(false)
   const [panelReady, setPanelReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [confirmError, setConfirmError] = useState<string | null>(null)
   const [bookingConfirm, setBookingConfirm] = useState<BookingConfirmState>(null)
   const [adminNote, setAdminNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -1025,7 +1026,7 @@ export default function PosRequestCenter({
   const submitBookingReview = async () => {
     if (!bookingConfirm) return
     setSubmitting(true)
-    setError(null)
+    setConfirmError(null)
 
     try {
       const url = withRequestCenterBranch(
@@ -1046,12 +1047,42 @@ export default function PosRequestCenter({
       const json = await res.json().catch(() => null)
       if (!res.ok) throw new Error(String(json?.message ?? 'Unable to review request.'))
 
+      const handled = bookingConfirm
+      const typeToRemove =
+        handled.kind === 'hold'
+          ? 'Hold confirmation'
+          : handled.kind === 'deposit_proof'
+            ? 'Deposit proof'
+            : 'Cancellation request'
+
       setBookingConfirm(null)
+      setConfirmError(null)
       setAdminNote('')
-      await load()
+
+      // Keep detail open, but strip the handled request type so Confirm/Reject buttons disappear immediately.
+      if (viewingBooking && viewingBooking.bookingId === handled.row.bookingId) {
+        const nextTypes = viewingBooking.requestTypes.filter((type) => type !== typeToRemove)
+        const nextStatus =
+          handled.kind === 'hold'
+            ? (handled.action === 'approve' ? 'CONFIRMED' : 'CANCELLED')
+            : viewingBooking.status
+        setViewingBooking({
+          ...viewingBooking,
+          requestTypes: nextTypes,
+          requestType: nextTypes[0] ?? viewingBooking.requestType,
+          status: nextStatus,
+        })
+        const appointment = (json?.data?.appointment ?? null) as PosAppointmentDetail | null
+        if (appointment) {
+          setBookingDetail(appointment)
+        }
+      }
+
+      await load({ force: true })
       await onBookingRequestsChanged?.()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to review request.')
+      // Keep confirm modal open and show the error inside it (not behind the stack).
+      setConfirmError(err instanceof Error ? err.message : 'Unable to review request.')
     } finally {
       setSubmitting(false)
     }
@@ -1334,8 +1365,23 @@ export default function PosRequestCenter({
               ) : null}
             </p>
             <textarea value={adminNote} onChange={(e) => setAdminNote(e.target.value)} className="mt-4 min-h-24 w-full rounded-lg border border-slate-300 p-3 text-sm" placeholder="Admin note (optional)" />
+            {confirmError ? (
+              <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+                {confirmError}
+              </div>
+            ) : null}
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" disabled={submitting} onClick={() => setBookingConfirm(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 disabled:opacity-50">Cancel</button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => {
+                  setBookingConfirm(null)
+                  setConfirmError(null)
+                }}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 disabled:opacity-50"
+              >
+                Cancel
+              </button>
               <button type="button" disabled={submitting} onClick={() => void submitBookingReview()} className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{submitting ? 'Submitting...' : 'Submit'}</button>
             </div>
           </div>
@@ -1542,9 +1588,17 @@ export default function PosRequestCenter({
               ) : null}
             </div>
             <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-white px-5 py-4">
-              {canReviewBookingRequests && viewingBooking.requestTypes.includes('Cancellation request') ? <><button type="button" onClick={() => setBookingConfirm({ kind: 'cancellation', row: viewingBooking, action: 'approve' })} className="rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white hover:bg-green-700">Approve</button><button type="button" onClick={() => setBookingConfirm({ kind: 'cancellation', row: viewingBooking, action: 'reject' })} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700">Reject</button></> : null}
-              {canReviewBookingRequests && viewingBooking.requestTypes.includes('Hold confirmation') ? <><button type="button" onClick={() => setBookingConfirm({ kind: 'hold', row: viewingBooking, action: 'approve' })} className="rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white hover:bg-green-700">Confirm booking</button><button type="button" onClick={() => setBookingConfirm({ kind: 'hold', row: viewingBooking, action: 'reject' })} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700">Reject</button></> : null}
-              {canReviewBookingRequests && viewingBooking.requestTypes.includes('Deposit proof') ? <><button type="button" onClick={() => setBookingConfirm({ kind: 'deposit_proof', row: viewingBooking, action: 'approve' })} className="rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white hover:bg-green-700">Confirm deposit</button><button type="button" onClick={() => setBookingConfirm({ kind: 'deposit_proof', row: viewingBooking, action: 'reject' })} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700">Reject proof</button></> : null}
+              {canReviewBookingRequests && viewingBooking.requestTypes.includes('Cancellation request') ? <><button type="button" onClick={() => { setConfirmError(null); setBookingConfirm({ kind: 'cancellation', row: viewingBooking, action: 'approve' }) }} className="rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white hover:bg-green-700">Approve</button><button type="button" onClick={() => { setConfirmError(null); setBookingConfirm({ kind: 'cancellation', row: viewingBooking, action: 'reject' }) }} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700">Reject</button></> : null}
+              {canReviewBookingRequests
+                && viewingBooking.requestTypes.includes('Hold confirmation')
+                && String(bookingDetail?.status ?? viewingBooking.status).toUpperCase() === 'HOLD'
+                ? (
+                  <>
+                    <button type="button" onClick={() => { setConfirmError(null); setBookingConfirm({ kind: 'hold', row: viewingBooking, action: 'approve' }) }} className="rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white hover:bg-green-700">Confirm booking</button>
+                    <button type="button" onClick={() => { setConfirmError(null); setBookingConfirm({ kind: 'hold', row: viewingBooking, action: 'reject' }) }} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700">Reject</button>
+                  </>
+                ) : null}
+              {canReviewBookingRequests && viewingBooking.requestTypes.includes('Deposit proof') ? <><button type="button" onClick={() => { setConfirmError(null); setBookingConfirm({ kind: 'deposit_proof', row: viewingBooking, action: 'approve' }) }} className="rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white hover:bg-green-700">Confirm deposit</button><button type="button" onClick={() => { setConfirmError(null); setBookingConfirm({ kind: 'deposit_proof', row: viewingBooking, action: 'reject' }) }} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700">Reject proof</button></> : null}
               <button type="button" onClick={closeBookingDetail} className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-bold text-white hover:bg-slate-800">Close</button>
             </div>
           </aside>

@@ -30,6 +30,7 @@ class DatabaseSeeder extends Seeder
             AdminRequestCenterPermissionSeeder::class,
             StaffConsumablePermissionSeeder::class,
             StaffPosAppointmentsPermissionSeeder::class,
+            PosForceConfirmHoldPermissionSeeder::class,
             StaffSalesReportPermissionSeeder::class,
             ActivityLogPermissionSeeder::class,
             ThermalPrinterPermissionSeeder::class,

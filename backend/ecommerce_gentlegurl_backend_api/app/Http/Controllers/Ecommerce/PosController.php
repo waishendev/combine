@@ -3714,9 +3714,13 @@ class PosController extends Controller
 
         $confirmedBookingIds = [];
 
+        $canForceConfirmHold = ($request->user()?->getAllPermissions() ?? collect())
+            ->contains('pos.appointments.force_confirm_hold');
+
         try {
-            DB::transaction(function () use ($booking, $validated, $request, &$confirmedBookingIds) {
-                $holdOrder = $this->resolveHoldDepositOrder($booking);
+            DB::transaction(function () use ($booking, $validated, $request, &$confirmedBookingIds, $canForceConfirmHold) {
+                // Include reject_payment_proof so staff can still confirm after reviewing a slip.
+                $holdOrder = $this->resolveHoldDepositOrderForReview($booking);
 
                 if ($holdOrder) {
                     $lockedOrder = Order::query()->lockForUpdate()->findOrFail($holdOrder->id);
@@ -3732,10 +3736,14 @@ class PosController extends Controller
                     }
 
                     $confirmedBookingIds = $this->confirmHoldOrderBookings($lockedOrder);
-                } elseif ((float) ($booking->deposit_amount ?? 0) <= 0.0001) {
+                } elseif ((float) ($booking->deposit_amount ?? 0) <= 0.0001 || $canForceConfirmHold) {
                     $lockedBooking = Booking::query()->lockForUpdate()->findOrFail($booking->id);
                     $lockedBooking->status = 'CONFIRMED';
                     $lockedBooking->hold_expires_at = null;
+                    if ($canForceConfirmHold && (float) ($booking->deposit_amount ?? 0) > 0.0001) {
+                        // Force-confirm without a pending deposit order (Admin / SuperAdmin permission).
+                        $lockedBooking->payment_status = 'PAID';
+                    }
                     $lockedBooking->save();
                     $confirmedBookingIds = [(int) $lockedBooking->id];
 
@@ -3745,8 +3753,11 @@ class PosController extends Controller
                         'actor_id' => optional($request->user())->id,
                         'action' => 'HOLD_APPROVED',
                         'meta' => [
-                            'source' => 'pos_hold_approve',
+                            'source' => $canForceConfirmHold && (float) ($booking->deposit_amount ?? 0) > 0.0001
+                                ? 'pos_hold_force_confirm'
+                                : 'pos_hold_approve',
                             'admin_note' => $validated['admin_note'] ?? null,
+                            'force_confirm_hold' => $canForceConfirmHold && (float) ($booking->deposit_amount ?? 0) > 0.0001,
                         ],
                         'created_at' => now(),
                     ]);

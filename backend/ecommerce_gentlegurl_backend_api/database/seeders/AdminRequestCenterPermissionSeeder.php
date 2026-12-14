@@ -7,14 +7,13 @@ use App\Models\Role;
 use Illuminate\Database\Seeder;
 
 /**
- * Request Center / Pending Tasks needs wallet top-up + ecommerce list permissions.
- * Admin historically only got POS checkout perms, so opening the panel hit Forbidden
- * on GET /admin/customer-wallet/topups/pending.
+ * Request Center / order review needs wallet + ecommerce order permissions.
+ * Admin historically lacked these, so Confirm Payment / order list returned Forbidden.
  *
  * Production:
  *   php artisan db:seed --class=AdminRequestCenterPermissionSeeder
  *
- * Uses syncWithoutDetaching so other Admin grants (e.g. pos.appointments.manage) stay.
+ * Uses syncWithoutDetaching so other Admin grants stay intact.
  */
 class AdminRequestCenterPermissionSeeder extends Seeder
 {
@@ -22,7 +21,10 @@ class AdminRequestCenterPermissionSeeder extends Seeder
         'customer_wallet.view_transactions',
         'customer_wallet.verify_topup',
         'ecommerce.orders.view',
+        'ecommerce.orders.update',
+        'ecommerce.orders.confirm-payment',
         'ecommerce.returns.view',
+        'ecommerce.returns.update',
     ];
 
     public function run(): void
@@ -34,16 +36,16 @@ class AdminRequestCenterPermissionSeeder extends Seeder
             return;
         }
 
-        $roles = Role::where('name', 'Admin')->get();
+        $roles = Role::whereIn('name', ['Admin', 'superAdmin'])->get();
         if ($roles->isEmpty()) {
-            $this->command?->warn('AdminRequestCenterPermissionSeeder: Admin role not found.');
+            $this->command?->warn('AdminRequestCenterPermissionSeeder: Admin / superAdmin role not found.');
 
             return;
         }
 
         foreach ($roles as $role) {
             $role->permissions()->syncWithoutDetaching($ids);
-            $this->command?->info("Admin #{$role->id}: Request Center permissions granted (".implode(', ', self::PERMISSION_SLUGS).').');
+            $this->command?->info("{$role->name} #{$role->id}: order/request permissions granted (".implode(', ', self::PERMISSION_SLUGS).').');
         }
 
         if (class_exists(\Spatie\Permission\PermissionRegistrar::class)) {
