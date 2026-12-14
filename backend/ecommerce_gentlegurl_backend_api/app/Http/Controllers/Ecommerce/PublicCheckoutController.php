@@ -699,6 +699,26 @@ class PublicCheckoutController extends Controller
             return $this->respondError(__('Order is not eligible for slip upload.'), 422);
         }
 
+        $slip = $request->file('slip');
+        Log::info('payment_slip.upload.attempt', [
+            'order_id' => $order->id,
+            'order_no' => $order->order_number,
+            'has_file' => $request->hasFile('slip'),
+            'client_mime' => $slip?->getClientMimeType(),
+            'detected_mime' => $slip?->getMimeType(),
+            'size' => $slip?->getSize(),
+            'original_name' => $slip?->getClientOriginalName(),
+            'upload_max_filesize' => ini_get('upload_max_filesize'),
+            'post_max_size' => ini_get('post_max_size'),
+        ]);
+
+        if (! $request->hasFile('slip')) {
+            return $this->respondError(
+                __('Payment slip file was missing. On iPhone please upload a Screenshot / JPG under 2MB, then try again.'),
+                422
+            );
+        }
+
         $validated = $request->validate([
             'slip' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
             'note' => ['nullable', 'string'],

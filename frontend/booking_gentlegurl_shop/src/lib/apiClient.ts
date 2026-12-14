@@ -98,8 +98,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const payload = await response.json().catch(() => ({}));
 
   if (!response.ok) {
+    const errors = payload?.errors;
+    let validationMessage: string | undefined;
+    if (errors && typeof errors === "object") {
+      const first = Object.values(errors as Record<string, unknown>).find((value) => value != null);
+      if (Array.isArray(first) && first.length > 0) validationMessage = String(first[0]);
+      else if (typeof first === "string" && first.trim()) validationMessage = first;
+    }
     throw new ApiError(
-      payload?.message || payload?.error || "Something went wrong. Please try again.",
+      validationMessage || payload?.message || payload?.error || "Something went wrong. Please try again.",
       response.status,
       typeof payload === "object" && payload !== null ? payload : undefined,
     );

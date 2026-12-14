@@ -264,6 +264,26 @@ class PaymentController extends Controller
 
     public function publicUploadSlip(Request $request, int $id)
     {
+        $slip = $request->file('slip');
+        Log::info('booking_payment_slip.upload.attempt', [
+            'booking_id' => $id,
+            'order_no' => $request->input('order_no'),
+            'has_file' => $request->hasFile('slip'),
+            'client_mime' => $slip?->getClientMimeType(),
+            'detected_mime' => $slip?->getMimeType(),
+            'size' => $slip?->getSize(),
+            'original_name' => $slip?->getClientOriginalName(),
+            'upload_max_filesize' => ini_get('upload_max_filesize'),
+            'post_max_size' => ini_get('post_max_size'),
+        ]);
+
+        if (! $request->hasFile('slip')) {
+            return $this->respondError(
+                'Payment slip file was missing. On iPhone please upload a Screenshot / JPG under 2MB, then try again.',
+                422
+            );
+        }
+
         $validated = $request->validate([
             'order_no' => ['required', 'string'],
             'slip' => ['required', 'file', 'mimes:jpg,jpeg,png,pdf,webp', 'max:5120'],
