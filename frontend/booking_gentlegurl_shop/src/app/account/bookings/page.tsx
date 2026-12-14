@@ -9,6 +9,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { formatBookingTime } from "@/lib/bookingTime";
 import { storedAddonQuantity } from "@/lib/bookingAddonDisplay";
 import { continueBookingPayment } from "@/lib/continueBookingPayment";
+import { savePaymentResultSession } from "@/lib/paymentResultSession";
 import {
   getBookingBalanceDueDisplay,
   getBookingPackageCoveredDisplay,
@@ -127,6 +128,11 @@ export default function MyBookingsPage() {
         order_no: result.orderNo,
         payment_method: "manual_transfer",
         provider: result.provider,
+      });
+      savePaymentResultSession({
+        order_no: result.orderNo,
+        order_id: result.orderId,
+        payment_method: "manual_transfer",
       });
       router.push(`/payment-result?${nextParams.toString()}`);
       return;

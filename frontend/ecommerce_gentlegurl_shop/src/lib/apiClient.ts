@@ -1104,10 +1104,16 @@ export async function submitPageReview(payload: SubmitPageReviewPayload): Promis
   return response.data;
 }
 
-export async function lookupOrder(orderNo: string, orderId?: number | null): Promise<OrderLookupResponse> {
-  const search = new URLSearchParams({ order_no: orderNo });
+export async function lookupOrder(orderNo?: string | null, orderId?: number | null): Promise<OrderLookupResponse> {
+  const search = new URLSearchParams();
+  if (orderNo) {
+    search.set("order_no", orderNo);
+  }
   if (orderId) {
     search.set("order_id", String(orderId));
+  }
+  if (!search.has("order_no") && !search.has("order_id")) {
+    throw new Error("Missing order reference.");
   }
 
   const response = await get<{ data: OrderLookupResponse }>(`/public/shop/orders/lookup?${search.toString()}`, {

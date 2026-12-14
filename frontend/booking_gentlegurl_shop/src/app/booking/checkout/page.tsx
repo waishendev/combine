@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { payBooking } from "@/lib/apiClient";
+import { savePaymentResultSession } from "@/lib/paymentResultSession";
 
 function CheckoutContent() {
   const params = useSearchParams();
@@ -43,6 +44,11 @@ function CheckoutContent() {
       if (payload?.order_no) {
         nextParams.set("order_no", payload.order_no);
       }
+      savePaymentResultSession({
+        order_no: payload?.order_no ?? null,
+        order_id: Number(payload?.order_id ?? bookingId) || null,
+        payment_method: String(payload?.payment_method ?? "manual_transfer"),
+      });
       router.push(`/payment-result?${nextParams.toString()}`);
     } finally {
       if (unlock) setPaying(false);

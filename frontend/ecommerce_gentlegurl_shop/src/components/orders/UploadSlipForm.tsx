@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { uploadPaymentSlip } from "@/lib/apiClient";
+import { normalizePaymentSlipFile, PAYMENT_SLIP_ACCEPT, PAYMENT_SLIP_HINT } from "@/lib/normalizePaymentSlipFile";
 
 type UploadSlipFormProps = {
   orderId: string | number;
@@ -31,7 +32,8 @@ export default function UploadSlipForm({ orderId, mode = "page", onClose, onSucc
 
     setIsSubmitting(true);
     try {
-      await uploadPaymentSlip(Number(orderId), file, note.trim() || undefined);
+      const fileToUpload = await normalizePaymentSlipFile(file);
+      await uploadPaymentSlip(Number(orderId), fileToUpload, note.trim() || undefined);
       setSuccessMessage("Slip uploaded successfully.");
       setFile(null);
       setNote("");
@@ -57,10 +59,11 @@ export default function UploadSlipForm({ orderId, mode = "page", onClose, onSucc
         </label>
         <input
           type="file"
-          accept="image/*,application/pdf"
+          accept={PAYMENT_SLIP_ACCEPT}
           onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           className="block w-full text-sm"
         />
+        <p className="mt-1 text-xs text-[var(--foreground)]/60">{PAYMENT_SLIP_HINT}</p>
       </div>
       <div>
         <label className="mb-1 block text-xs font-medium text-[var(--foreground)]/70">Note (optional)</label>

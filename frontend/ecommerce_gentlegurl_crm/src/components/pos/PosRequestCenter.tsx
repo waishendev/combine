@@ -664,12 +664,20 @@ export default function PosRequestCenter({
         .then((res) => (res.ok ? res.json() : null))
         .catch(() => null)
       // Balance top-ups stay global (customers are global) — do not attach Branch.
-      const balanceTopupPromise = fetch('/api/proxy/admin/customer-wallet/topups/pending?per_page=50', { cache: 'no-store' })
-        .then(async (res) => {
-          const payload = await res.json().catch(() => null)
-          if (!res.ok) throw new Error(String(payload?.message ?? `Failed to load balance top-ups (${res.status}).`))
-          return payload
-        })
+      // Soft-fail on 403: Admin without wallet perms must still open Booking / Ecommerce tabs.
+      const canViewBalanceTopups =
+        permissions.includes('customer_wallet.view_transactions')
+        || permissions.includes('customer_wallet.verify_topup')
+        || permissions.includes('customer_wallet.adjust')
+      const balanceTopupPromise = canViewBalanceTopups
+        ? fetch('/api/proxy/admin/customer-wallet/topups/pending?per_page=50', { cache: 'no-store' })
+            .then(async (res) => {
+              const payload = await res.json().catch(() => null)
+              if (!res.ok) return null
+              return payload
+            })
+            .catch(() => null)
+        : Promise.resolve(null)
 
       // Booking-tab essentials always. Ecommerce/returns are the heavy fan-out — load them
       // only when the panel is open (or forced refresh) so opening POS Appointments stays light.
@@ -855,7 +863,7 @@ export default function PosRequestCenter({
         setLoading(false)
       }
     }
-  }, [open, refreshSummary, selectedBranchId])
+  }, [open, permissions, refreshSummary, selectedBranchId])
 
   useEffect(() => {
     // Fast badge without hydrating Request Center lists.

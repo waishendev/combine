@@ -24,8 +24,21 @@ class CustomerWalletPermissionSeeder extends Seeder
         foreach (self::PERMISSIONS as $slug=>$name) {
             $ids[] = Permission::updateOrCreate(['slug'=>$slug], ['name'=>$name, 'description'=>'Manage customer balance wallet ledger and audit receipts.', 'group_id'=>$group->id])->id;
         }
-        Role::whereIn('name', ['infra_core_x1','superAdmin'])->get()->each(fn (Role $role) => $role->permissions()->syncWithoutDetaching($ids));
-        if (class_exists(\Spatie\Permission\PermissionRegistrar::class)) app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+        // Full wallet suite for infra/superAdmin; Admin only needs list + verify for Request Center.
+        Role::whereIn('name', ['infra_core_x1', 'superAdmin'])->get()
+            ->each(fn (Role $role) => $role->permissions()->syncWithoutDetaching($ids));
+
+        $adminWalletSlugs = [
+            'customer_wallet.view_transactions',
+            'customer_wallet.verify_topup',
+        ];
+        $adminWalletIds = Permission::whereIn('slug', $adminWalletSlugs)->pluck('id')->all();
+        Role::where('name', 'Admin')->get()
+            ->each(fn (Role $role) => $role->permissions()->syncWithoutDetaching($adminWalletIds));
+
+        if (class_exists(\Spatie\Permission\PermissionRegistrar::class)) {
+            app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+        }
         $this->command?->info('Customer wallet permissions synced safely.');
     }
 }

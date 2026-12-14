@@ -41,6 +41,7 @@ import {
 } from "@/lib/apiClient";
 import { calculatePromotionDiscounts } from "@/lib/promotionCalculator";
 import { clearCachedWalletBalance } from "@/lib/walletSharedCache";
+import { savePaymentResultSession } from "@/lib/paymentResultSession";
 
 const COUNTRY_OPTIONS = [
   { value: "MY", label: "Malaysia" },
@@ -956,6 +957,11 @@ export default function CheckoutForm() {
       }
 
       hasNavigatedRef.current = true;
+      savePaymentResultSession({
+        order_no: order.order_no,
+        order_id: order.order_id,
+        payment_method: order.payment_method,
+      });
       router.replace(`/payment-result?${searchParams.toString()}`);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Failed to create order.";

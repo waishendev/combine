@@ -21,6 +21,7 @@ import {
   payPaymentLink,
   uploadPaymentLinkSlip,
 } from "@/lib/apiClient";
+import { normalizePaymentSlipFile, PAYMENT_SLIP_ACCEPT, PAYMENT_SLIP_HINT } from "@/lib/normalizePaymentSlipFile";
 
 type PayMethod = "manual_transfer" | "billplz_online_banking" | "billplz_credit_card";
 
@@ -559,7 +560,8 @@ export default function PayLinkClient({ token }: { token: string }) {
     setUploading(true);
     setFormError(null);
     try {
-      await uploadPaymentLinkSlip(token, slipFile, slipNote);
+      const fileToUpload = await normalizePaymentSlipFile(slipFile);
+      await uploadPaymentLinkSlip(token, fileToUpload, slipNote);
       setSlipFile(null);
       setSlipUploaded(true);
       await loadLink();
@@ -793,10 +795,11 @@ export default function PayLinkClient({ token }: { token: string }) {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*,application/pdf"
+              accept={PAYMENT_SLIP_ACCEPT}
               onChange={(e) => setSlipFile(e.target.files?.[0] ?? null)}
               className="mt-3 block w-full text-sm text-[var(--text-muted)] file:mr-3 file:rounded-lg file:border-0 file:bg-[var(--accent)] file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white"
             />
+            <p className="mt-2 text-xs text-[var(--text-muted)]">{PAYMENT_SLIP_HINT}</p>
             {formError ? <p className="mt-2 text-sm text-[var(--status-error,#dc2626)]">{formError}</p> : null}
             <div className="mt-3 flex flex-col gap-2 sm:flex-row">
               <button
@@ -853,10 +856,11 @@ export default function PayLinkClient({ token }: { token: string }) {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*,application/pdf"
+              accept={PAYMENT_SLIP_ACCEPT}
               onChange={(e) => setSlipFile(e.target.files?.[0] ?? null)}
               className="block w-full text-sm text-[var(--text-muted)] file:mr-3 file:rounded-lg file:border-0 file:bg-[var(--accent)] file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white"
             />
+            <p className="text-xs text-[var(--text-muted)]">{PAYMENT_SLIP_HINT}</p>
             <input
               type="text"
               value={slipNote}

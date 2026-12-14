@@ -27,6 +27,7 @@ class DatabaseSeeder extends Seeder
             BillplzPaymentGatewayPermissionSeeder::class,
             DashboardAnalyticsPermissionSeeder::class,
             CustomerWalletPermissionSeeder::class,
+            AdminRequestCenterPermissionSeeder::class,
             StaffConsumablePermissionSeeder::class,
             StaffPosAppointmentsPermissionSeeder::class,
             StaffSalesReportPermissionSeeder::class,

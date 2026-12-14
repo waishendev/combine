@@ -31,6 +31,7 @@ import {
   type BillplzPaymentGatewayOption,
 } from "@/lib/apiClient";
 import { bankQrImageCompactClass, BANK_QR_IMAGE_HEIGHT, BANK_QR_IMAGE_WIDTH } from "@/lib/bankQrImage";
+import { savePaymentResultSession } from "@/lib/paymentResultSession";
 import { BookingCart, ServicePackageAvailability } from "@/lib/types";
 
 const TZ = process.env.NEXT_PUBLIC_TIMEZONE || "Asia/Kuala_Lumpur";
@@ -525,6 +526,11 @@ export function CartDrawer({ isOpen, onClose }: CartDrawerProps) {
           if (orderNo) {
             nextParams.set("order_no", orderNo);
           }
+          savePaymentResultSession({
+            order_no: orderNo ?? null,
+            order_id: orderId,
+            payment_method: String(checkoutResponse?.payment_method ?? "no_payment_required"),
+          });
           router.push(`/payment-result?${nextParams.toString()}`);
           return;
         }
@@ -551,6 +557,11 @@ export function CartDrawer({ isOpen, onClose }: CartDrawerProps) {
         if (orderNo) {
           nextParams.set("order_no", orderNo);
         }
+        savePaymentResultSession({
+          order_no: orderNo ?? null,
+          order_id: orderId,
+          payment_method: selectedPaymentMethod,
+        });
         router.push(`/payment-result?${nextParams.toString()}`);
         return;
       }
@@ -580,6 +591,11 @@ export function CartDrawer({ isOpen, onClose }: CartDrawerProps) {
         if (bookingOrderNo) {
           nextParams.set("order_no", bookingOrderNo);
         }
+        savePaymentResultSession({
+          order_no: bookingOrderNo ?? null,
+          order_id: Number(paymentData?.order_id ?? bookingId) || null,
+          payment_method: String(paymentData?.payment_method ?? selectedPaymentMethod),
+        });
         router.push(`/payment-result?${nextParams.toString()}`);
         return;
       }

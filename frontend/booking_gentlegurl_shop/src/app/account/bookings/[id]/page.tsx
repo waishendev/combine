@@ -16,6 +16,7 @@ import { BookingPolicy, BookingRecord } from "@/lib/types";
 import { useAuth } from "@/contexts/AuthContext";
 import { formatBookingDateTime, formatBookingTime } from "@/lib/bookingTime";
 import { continueBookingPayment } from "@/lib/continueBookingPayment";
+import { savePaymentResultSession } from "@/lib/paymentResultSession";
 import BookingServiceBlocksSection from "@/components/booking/BookingServiceBlocksSection";
 import {
   bookingHasPendingRange,
@@ -752,6 +753,11 @@ export default function BookingDetailPage() {
                               order_no: result.orderNo,
                               payment_method: "manual_transfer",
                               provider: result.provider,
+                            });
+                            savePaymentResultSession({
+                              order_no: result.orderNo,
+                              order_id: result.orderId,
+                              payment_method: "manual_transfer",
                             });
                             router.push(`/payment-result?${nextParams.toString()}`);
                             return;

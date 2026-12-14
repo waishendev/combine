@@ -8,9 +8,11 @@ import { bankQrImageStandardClass, BANK_QR_IMAGE_HEIGHT, BANK_QR_IMAGE_WIDTH } f
 import { useCart } from "@/contexts/CartContext";
 import SlipUploadSuccessModal from "@/components/orders/SlipUploadSuccessModal";
 import { formatOrderPaymentMethod } from "@/lib/orderPaymentDisplay";
+import { normalizePaymentSlipFile, PAYMENT_SLIP_ACCEPT, PAYMENT_SLIP_HINT } from "@/lib/normalizePaymentSlipFile";
+import { savePaymentResultSession } from "@/lib/paymentResultSession";
 
 type Props = {
-  orderNo: string;
+  orderNo?: string | null;
   orderId?: number | null;
   paymentMethod?: string | null;
 };
@@ -36,13 +38,18 @@ export default function ThankYouClient({ orderNo, orderId, paymentMethod }: Prop
     try {
       const data = await lookupOrder(orderNo, orderId);
       setOrder(data);
+      savePaymentResultSession({
+        order_no: data.order_no || orderNo || null,
+        order_id: data.order_id || orderId || null,
+        payment_method: data.payment_method || paymentMethod || null,
+      });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Unable to load order details.";
       setError(message);
     } finally {
       setIsLoading(false);
     }
-  }, [orderId, orderNo]);
+  }, [orderId, orderNo, paymentMethod]);
 
   useEffect(() => {
     void loadOrder();
@@ -79,17 +86,26 @@ export default function ThankYouClient({ orderNo, orderId, paymentMethod }: Prop
     };
   }, [previewUrl]);
 
-  const handleFileChange = (file: File | null) => {
-    setSelectedFile(file);
+  const handleFileChange = async (file: File | null) => {
     setUploadError(null);
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
       setPreviewUrl(null);
     }
+    if (!file) {
+      setSelectedFile(null);
+      return;
+    }
 
-    if (file && file.type.startsWith("image/")) {
-      const objectUrl = URL.createObjectURL(file);
-      setPreviewUrl(objectUrl);
+    try {
+      const normalized = await normalizePaymentSlipFile(file);
+      setSelectedFile(normalized);
+      if (normalized.type.startsWith("image/")) {
+        setPreviewUrl(URL.createObjectURL(normalized));
+      }
+    } catch (err: unknown) {
+      setSelectedFile(null);
+      setUploadError(err instanceof Error ? err.message : "Unable to process this file.");
     }
   };
 
@@ -159,7 +175,8 @@ export default function ThankYouClient({ orderNo, orderId, paymentMethod }: Prop
     setUploadError(null);
 
     try {
-      await uploadPaymentSlip(order.order_id, selectedFile, note.trim() || undefined);
+      const fileToUpload = await normalizePaymentSlipFile(selectedFile);
+      await uploadPaymentSlip(order.order_id, fileToUpload, note.trim() || undefined);
       setUploadMessage("Slip submitted • Pending verification");
       closeModal();
       setIsSuccessModalOpen(true);
@@ -480,8 +497,8 @@ export default function ThankYouClient({ orderNo, orderId, paymentMethod }: Prop
                     
                     <input
                       type="file"
-                      accept="image/*,application/pdf"
-                      onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
+                      accept={PAYMENT_SLIP_ACCEPT}
+                      onChange={(e) => void handleFileChange(e.target.files?.[0] ?? null)}
                       className="hidden"
                     />
                     <div className="w-full rounded-lg border border-[var(--muted)] bg-[var(--background-soft)] px-4 py-2 text-center text-sm font-semibold text-[var(--accent-strong)] transition hover:bg-[var(--muted)]">
@@ -495,7 +512,7 @@ export default function ThankYouClient({ orderNo, orderId, paymentMethod }: Prop
                   )}
 
                   <p className="text-center text-xs text-[color:var(--status-error)] opacity-70">
-                    * Accepted: jpg, jpeg, png, webp, pdf (max 5MB)
+                    * {PAYMENT_SLIP_HINT}
                   </p>
                 </div>
               </div>

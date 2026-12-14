@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { uploadPublicOrderSlip } from "@/lib/apiClient";
+import { normalizePaymentSlipFile, PAYMENT_SLIP_ACCEPT, PAYMENT_SLIP_HINT } from "@/lib/normalizePaymentSlipFile";
 
 type UploadReceiptModalProps = {
   isOpen: boolean;
@@ -34,9 +35,18 @@ export default function UploadReceiptModal({ isOpen, orderId, onClose, onSuccess
     return () => URL.revokeObjectURL(url);
   }, [selectedFile, isImage]);
 
-  const handleFileChange = (file: File | null) => {
+  const handleFileChange = async (file: File | null) => {
     setUploadError(null);
-    setSelectedFile(file);
+    if (!file) {
+      setSelectedFile(null);
+      return;
+    }
+    try {
+      setSelectedFile(await normalizePaymentSlipFile(file));
+    } catch (error: unknown) {
+      setSelectedFile(null);
+      setUploadError(error instanceof Error ? error.message : "Unable to process this file.");
+    }
   };
 
   const handleUpload = async () => {
@@ -48,7 +58,8 @@ export default function UploadReceiptModal({ isOpen, orderId, onClose, onSuccess
     setIsUploading(true);
     setUploadError(null);
     try {
-      await uploadPublicOrderSlip(orderId, selectedFile, note.trim() || undefined);
+      const fileToUpload = await normalizePaymentSlipFile(selectedFile);
+      await uploadPublicOrderSlip(orderId, fileToUpload, note.trim() || undefined);
       setSelectedFile(null);
       setNote("");
       onSuccess?.();
@@ -133,8 +144,8 @@ export default function UploadReceiptModal({ isOpen, orderId, onClose, onSuccess
                 <label className="block cursor-pointer">
                   <input
                     type="file"
-                    accept="image/*,application/pdf"
-                    onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
+                    accept={PAYMENT_SLIP_ACCEPT}
+                    onChange={(e) => void handleFileChange(e.target.files?.[0] ?? null)}
                     className="hidden"
                   />
                   <div className="w-full rounded-lg border border-[var(--muted)] bg-[var(--background-soft)] px-4 py-2 text-center text-sm font-semibold text-[var(--accent-strong)] transition hover:bg-[var(--muted)]">
@@ -145,7 +156,7 @@ export default function UploadReceiptModal({ isOpen, orderId, onClose, onSuccess
                   <p className="break-words break-all px-2 text-center text-xs text-[color:var(--text-muted)]">{selectedFile.name}</p>
                 ) : null}
                 <p className="text-center text-xs text-[color:var(--status-error)] opacity-70">
-                  * Accepted: jpg, jpeg, png, webp, pdf (max 5MB)
+                  * {PAYMENT_SLIP_HINT}
                 </p>
               </div>
             </div>
