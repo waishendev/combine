@@ -148,7 +148,17 @@ async function handleRequest(
     ) {
       let data: unknown = {};
       if (responseText.trim() !== "") {
-        data = JSON.parse(responseText);
+        try {
+          data = JSON.parse(responseText);
+        } catch {
+          return NextResponse.json(
+            {
+              success: false,
+              message: `Upstream returned invalid JSON (HTTP ${backendResponse.status}).`,
+            },
+            { status: backendResponse.status || 502 },
+          );
+        }
       }
 
       const nextResponse = NextResponse.json(data, {

@@ -106,7 +106,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       else if (typeof first === "string" && first.trim()) validationMessage = first;
     }
     throw new ApiError(
-      validationMessage || payload?.message || payload?.error || "Something went wrong. Please try again.",
+      validationMessage
+        || payload?.message
+        || payload?.error
+        || `Upload failed (HTTP ${response.status}). Please try a Screenshot in Safari if you are in Instagram.`,
       response.status,
       typeof payload === "object" && payload !== null ? payload : undefined,
     );
