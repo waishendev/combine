@@ -110,8 +110,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         || payload?.message
         || payload?.error
         || (response.status === 413
-          ? "Upload failed (HTTP 413: server upload limit). Ask admin to raise client_max_body_size on booking nginx (currently often 1MB)."
-          : `Upload failed (HTTP ${response.status}). Please try a Screenshot in Safari if you are in Instagram.`),
+          ? "Upload failed (HTTP 413: file too large for server upload limit)."
+          : `Upload failed (HTTP ${response.status}). Please try again.`),
       response.status,
       typeof payload === "object" && payload !== null ? payload : undefined,
     );

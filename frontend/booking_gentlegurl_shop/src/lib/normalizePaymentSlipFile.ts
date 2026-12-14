@@ -5,7 +5,7 @@ const MAX_EDGE = 2000
 const JPEG_QUALITY_STEPS = [0.85, 0.72, 0.6]
 
 const HEIC_HELP =
-  "Instagram browser cannot upload this iPhone photo format. Please take a Screenshot of the receipt, then upload the screenshot. Or open this page in Safari."
+  "This photo format (HEIC) is not supported. Please upload JPG, PNG, WEBP, or PDF."
 
 const isPdfFile = (file: File) => {
   const type = (file.type || "").toLowerCase()
@@ -80,7 +80,7 @@ const canvasToJpegFile = async (
   canvas.width = targetW
   canvas.height = targetH
   const ctx = canvas.getContext("2d")
-  if (!ctx) throw new Error("Unable to process this image. Please upload a Screenshot instead.")
+  if (!ctx) throw new Error("Unable to process this image. Please try JPG or PNG.")
   ctx.drawImage(source, 0, 0, targetW, targetH)
 
   let blob: Blob | null = null
@@ -91,9 +91,9 @@ const canvasToJpegFile = async (
     if (blob && blob.size <= TARGET_BYTES) break
   }
 
-  if (!blob) throw new Error("Unable to convert this photo. Please upload a Screenshot instead.")
+  if (!blob) throw new Error("Unable to convert this photo. Please try JPG or PNG.")
   if (blob.size > MAX_BYTES) {
-    throw new Error("Photo is still too large (max 5MB). Please upload a smaller Screenshot.")
+    throw new Error("Photo is still too large (max 5MB). Please choose a smaller file.")
   }
 
   const safeName = fileName.replace(/\.(heic|heif|png|webp|jpeg|jpg)$/i, "") || "payment-slip"
@@ -113,15 +113,15 @@ const decodeToJpeg = async (file: File): Promise<File> => {
 }
 
 /**
- * Fix MIME / HEIC for iPhone + Instagram.
- * Size ceiling matches backend (5MB) — nginx on booking.* must allow >= 5m.
+ * Normalize payment-slip MIME / oversized images before upload.
+ * Size ceiling matches backend (5MB).
  */
 export async function normalizePaymentSlipFile(file: File): Promise<File> {
   if (!file || file.size <= 0) {
-    throw new Error("No file selected. Please choose your payment screenshot again.")
+    throw new Error("No file selected. Please choose a file again.")
   }
   if (file.size > MAX_BYTES) {
-    throw new Error("File is too large (max 5MB). Please upload a Screenshot of the receipt.")
+    throw new Error("File is too large. Maximum payment proof size is 5MB.")
   }
 
   if (isPdfFile(file)) {
@@ -154,13 +154,10 @@ export async function normalizePaymentSlipFile(file: File): Promise<File> {
   try {
     return await decodeToJpeg(file)
   } catch {
-    throw new Error(
-      "Unable to process this photo in Instagram. Please take a Screenshot of the receipt and upload that, or open this page in Safari.",
-    )
+    throw new Error("Unable to process this photo. Please upload JPG, PNG, WEBP, or PDF (max 5MB).")
   }
 }
 
 export const PAYMENT_SLIP_ACCEPT =
   "image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
-export const PAYMENT_SLIP_HINT =
-  "Accepted: JPG, PNG, WEBP, PDF (max 5MB). On iPhone/Instagram, a Screenshot is the most reliable."
+export const PAYMENT_SLIP_HINT = "Accepted: jpg, jpeg, png, webp, pdf (max 5MB)"

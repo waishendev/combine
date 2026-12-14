@@ -713,10 +713,7 @@ class PublicCheckoutController extends Controller
         ]);
 
         if (! $request->hasFile('slip')) {
-            return $this->respondError(
-                __('Payment slip file was missing. On iPhone please upload a Screenshot / JPG under 2MB, then try again.'),
-                422
-            );
+            return $this->respondError(__('Payment slip file was missing. Please choose a file and try again.'), 422);
         }
 
         $validated = $request->validate([
