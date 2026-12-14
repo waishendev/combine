@@ -614,6 +614,7 @@ export default function PosRequestCenter({
   const [panelReady, setPanelReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirmError, setConfirmError] = useState<string | null>(null)
+  const [successAlert, setSuccessAlert] = useState<{ title: string; message: string } | null>(null)
   const [bookingConfirm, setBookingConfirm] = useState<BookingConfirmState>(null)
   const [adminNote, setAdminNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -919,7 +920,14 @@ export default function PosRequestCenter({
       return
     }
     setViewingBalanceTopup(null)
-    await load()
+    setSuccessAlert({
+      title: action === 'approve' ? 'Top-up approved' : 'Top-up rejected',
+      message:
+        action === 'approve'
+          ? `${row.transaction_no || 'Balance top-up'} has been approved successfully.`
+          : `${row.transaction_no || 'Balance top-up'} has been rejected.`,
+    })
+    void load({ force: true })
   }
 
   const summaryCards = useMemo(() => [
@@ -1078,8 +1086,35 @@ export default function PosRequestCenter({
         }
       }
 
-      await load({ force: true })
-      await onBookingRequestsChanged?.()
+      // Show success immediately — do not wait for list refresh (that felt like "hanging").
+      const refLabel = handled.row.orderNumber || handled.row.number
+      if (handled.kind === 'hold') {
+        setSuccessAlert({
+          title: handled.action === 'approve' ? 'Booking confirmed' : 'Booking rejected',
+          message:
+            handled.action === 'approve'
+              ? `${refLabel} has been confirmed successfully.`
+              : `${refLabel} has been rejected / cancelled.`,
+        })
+      } else if (handled.kind === 'deposit_proof') {
+        setSuccessAlert({
+          title: handled.action === 'approve' ? 'Deposit confirmed' : 'Payment proof rejected',
+          message:
+            handled.action === 'approve'
+              ? `Deposit payment for ${refLabel} has been confirmed.`
+              : `Payment proof for ${refLabel} has been rejected.`,
+        })
+      } else {
+        setSuccessAlert({
+          title: handled.action === 'approve' ? 'Cancellation approved' : 'Cancellation rejected',
+          message:
+            handled.action === 'approve'
+              ? `Cancellation for ${refLabel} has been approved.`
+              : `Cancellation request for ${refLabel} has been rejected.`,
+        })
+      }
+
+      void load({ force: true }).then(() => onBookingRequestsChanged?.())
     } catch (err) {
       // Keep confirm modal open and show the error inside it (not behind the stack).
       setConfirmError(err instanceof Error ? err.message : 'Unable to review request.')
@@ -1344,6 +1379,34 @@ export default function PosRequestCenter({
           </div>
         </div>
       ) : null)}
+
+      {renderPosBodyModalPortal(
+        successAlert ? (
+          <div className="pos-body-stack-modal-top z-[120] flex items-center justify-center bg-slate-950/55 p-4">
+            <div
+              className="w-full max-w-md rounded-2xl border border-emerald-200 bg-white p-6 text-center shadow-2xl"
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="request-center-success-title"
+            >
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+                <i className="fa-solid fa-circle-check text-3xl" aria-hidden />
+              </div>
+              <h3 id="request-center-success-title" className="mt-4 text-xl font-bold text-slate-950">
+                {successAlert.title}
+              </h3>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">{successAlert.message}</p>
+              <button
+                type="button"
+                onClick={() => setSuccessAlert(null)}
+                className="mt-6 w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700"
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        ) : null,
+      )}
 
       {renderPosBodyModalPortal(
         bookingConfirm ? (
