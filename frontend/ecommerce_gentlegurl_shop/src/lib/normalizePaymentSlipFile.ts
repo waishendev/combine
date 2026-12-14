@@ -1,8 +1,8 @@
 const MAX_BYTES = 5 * 1024 * 1024
-// Keep under common PHP/Cloudflare limits and Instagram WebView memory.
-const TARGET_BYTES = 1800 * 1024
-const MAX_EDGE = 1280
-const JPEG_QUALITY = 0.72
+// Backend / Laravel max is 5MB. Do not artificially squeeze screenshots once nginx allows uploads.
+const TARGET_BYTES = 5 * 1024 * 1024
+const MAX_EDGE = 2000
+const JPEG_QUALITY_STEPS = [0.85, 0.72, 0.6]
 
 const HEIC_HELP =
   "Instagram browser cannot upload this iPhone photo format. Please take a Screenshot of the receipt, then upload the screenshot. Or open this page in Safari."
@@ -42,13 +42,7 @@ type SniffedKind = "jpeg" | "png" | "webp" | "pdf" | "heic" | "unknown"
 
 const sniffKind = (bytes: Uint8Array): SniffedKind => {
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "jpeg"
-  if (
-    bytes.length >= 8
-    && bytes[0] === 0x89
-    && bytes[1] === 0x50
-    && bytes[2] === 0x4e
-    && bytes[3] === 0x47
-  ) {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
     return "png"
   }
   if (bytes.length >= 12 && headerAscii(bytes, 0, 4) === "RIFF" && headerAscii(bytes, 8, 4) === "WEBP") {
@@ -76,8 +70,9 @@ const canvasToJpegFile = async (
   width: number,
   height: number,
   fileName: string,
+  maxEdge: number,
 ): Promise<File> => {
-  const scale = Math.min(1, MAX_EDGE / Math.max(width, height, 1))
+  const scale = Math.min(1, maxEdge / Math.max(width, height, 1))
   const targetW = Math.max(1, Math.round(width * scale))
   const targetH = Math.max(1, Math.round(height * scale))
 
@@ -89,7 +84,7 @@ const canvasToJpegFile = async (
   ctx.drawImage(source, 0, 0, targetW, targetH)
 
   let blob: Blob | null = null
-  for (const quality of [JPEG_QUALITY, 0.6, 0.45]) {
+  for (const quality of JPEG_QUALITY_STEPS) {
     blob = await new Promise<Blob | null>((resolve) => {
       canvas.toBlob((value) => resolve(value), "image/jpeg", quality)
     })
@@ -98,7 +93,7 @@ const canvasToJpegFile = async (
 
   if (!blob) throw new Error("Unable to convert this photo. Please upload a Screenshot instead.")
   if (blob.size > MAX_BYTES) {
-    throw new Error("Photo is still too large. Please upload a Screenshot of the receipt.")
+    throw new Error("Photo is still too large (max 5MB). Please upload a smaller Screenshot.")
   }
 
   const safeName = fileName.replace(/\.(heic|heif|png|webp|jpeg|jpg)$/i, "") || "payment-slip"
@@ -109,16 +104,17 @@ const decodeToJpeg = async (file: File): Promise<File> => {
   const objectUrl = URL.createObjectURL(file)
   try {
     const img = await loadImageElement(objectUrl)
-    return await canvasToJpegFile(img, img.naturalWidth || img.width, img.naturalHeight || img.height, file.name)
+    const w = img.naturalWidth || img.width
+    const h = img.naturalHeight || img.height
+    return await canvasToJpegFile(img, w, h, file.name, MAX_EDGE)
   } finally {
     URL.revokeObjectURL(objectUrl)
   }
 }
 
 /**
- * Prepare payment-slip file for Instagram / iPhone.
- * Never canvas-decode HEIC in-app browsers (crashes → "Something went wrong").
- * JPEG/PNG under size: only fix MIME, then upload.
+ * Fix MIME / HEIC for iPhone + Instagram.
+ * Size ceiling matches backend (5MB) — nginx on shop frontends must allow >= 5m.
  */
 export async function normalizePaymentSlipFile(file: File): Promise<File> {
   if (!file || file.size <= 0) {
@@ -149,14 +145,10 @@ export async function normalizePaymentSlipFile(file: File): Promise<File> {
   if (kind === "pdf") {
     return withMime(file, "application/pdf", "pdf")
   }
-  if (kind === "jpeg" && file.size <= TARGET_BYTES) {
-    return withMime(file, "image/jpeg", "jpg")
-  }
-  if (kind === "png" && file.size <= TARGET_BYTES) {
-    return withMime(file, "image/png", "png")
-  }
-  if (kind === "webp" && file.size <= TARGET_BYTES) {
-    return withMime(file, "image/webp", "webp")
+  if ((kind === "jpeg" || kind === "png" || kind === "webp") && file.size <= TARGET_BYTES) {
+    const mime = kind === "png" ? "image/png" : kind === "webp" ? "image/webp" : "image/jpeg"
+    const ext = kind === "png" ? "png" : kind === "webp" ? "webp" : "jpg"
+    return withMime(file, mime, ext)
   }
 
   try {
@@ -171,4 +163,4 @@ export async function normalizePaymentSlipFile(file: File): Promise<File> {
 export const PAYMENT_SLIP_ACCEPT =
   "image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
 export const PAYMENT_SLIP_HINT =
-  "On iPhone (especially Instagram): take a Screenshot of your receipt, then upload the screenshot."
+  "Accepted: JPG, PNG, WEBP, PDF (max 5MB). On iPhone/Instagram, a Screenshot is the most reliable."

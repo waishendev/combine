@@ -66,13 +66,14 @@ async function handleRequest(
       request.headers.get("cookie") ||
       "";
 
-    let body: string | FormData | undefined;
+    let body: BodyInit | undefined;
     let contentType = request.headers.get("content-type") || "";
     const isFormData = contentType.includes("multipart/form-data");
 
     if (["POST", "PUT", "PATCH"].includes(method)) {
       if (isFormData) {
-        body = await request.formData();
+        // Stream raw multipart through — re-parsing FormData doubles memory and can trip proxy limits.
+        body = request.body ?? undefined;
       } else {
         try {
           const json = await request.json();
@@ -89,7 +90,10 @@ async function handleRequest(
       Accept: "application/json",
     };
 
-    if (!isFormData && body) {
+    if (isFormData && contentType) {
+      // Must keep original boundary when streaming raw multipart.
+      fetchHeaders["Content-Type"] = contentType;
+    } else if (!isFormData && body) {
       fetchHeaders["Content-Type"] = contentType || "application/json";
     }
 
@@ -119,6 +123,8 @@ async function handleRequest(
       method,
       headers: fetchHeaders,
       ...(body && { body }),
+      // Required by Node when forwarding a request body stream.
+      ...(isFormData && body ? ({ duplex: "half" } as RequestInit) : {}),
     });
 
     const responseContentType = backendResponse.headers.get("content-type") || "";
