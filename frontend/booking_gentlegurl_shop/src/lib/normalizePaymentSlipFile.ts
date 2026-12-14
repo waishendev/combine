@@ -1,11 +1,10 @@
 const MAX_BYTES = 5 * 1024 * 1024
-// Backend / Laravel max is 5MB. Do not artificially squeeze screenshots once nginx allows uploads.
 const TARGET_BYTES = 5 * 1024 * 1024
 const MAX_EDGE = 2000
 const JPEG_QUALITY_STEPS = [0.85, 0.72, 0.6]
 
-const HEIC_HELP =
-  "This photo format (HEIC) is not supported. Please upload JPG, PNG, WEBP, or PDF."
+const HEIC_FAIL =
+  "Unable to convert this HEIC photo to JPG. Please try another photo or upload JPG / PNG / PDF."
 
 const isPdfFile = (file: File) => {
   const type = (file.type || "").toLowerCase()
@@ -57,6 +56,11 @@ const sniffKind = (bytes: Uint8Array): SniffedKind => {
   return "unknown"
 }
 
+const jpegFileFromBlob = (blob: Blob, fileName: string) => {
+  const safeName = fileName.replace(/\.(heic|heif|png|webp|jpeg|jpg)$/i, "") || "payment-slip"
+  return new File([blob], `${safeName}.jpg`, { type: "image/jpeg", lastModified: Date.now() })
+}
+
 const loadImageElement = (url: string) =>
   new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image()
@@ -96,8 +100,7 @@ const canvasToJpegFile = async (
     throw new Error("Photo is still too large (max 5MB). Please choose a smaller file.")
   }
 
-  const safeName = fileName.replace(/\.(heic|heif|png|webp|jpeg|jpg)$/i, "") || "payment-slip"
-  return new File([blob], `${safeName}.jpg`, { type: "image/jpeg", lastModified: Date.now() })
+  return jpegFileFromBlob(blob, fileName)
 }
 
 const decodeToJpeg = async (file: File): Promise<File> => {
@@ -112,9 +115,39 @@ const decodeToJpeg = async (file: File): Promise<File> => {
   }
 }
 
+/** Convert HEIC/HEIF → JPEG via heic2any (dynamic import, browser only). */
+const convertHeicToJpeg = async (file: File): Promise<File> => {
+  // 1) Native decode works on some Safari builds without a library.
+  try {
+    return await decodeToJpeg(file)
+  } catch {
+    // continue to heic2any
+  }
+
+  try {
+    const heic2anyModule = await import("heic2any")
+    const heic2any = heic2anyModule.default
+    const converted = await heic2any({
+      blob: file,
+      toType: "image/jpeg",
+      quality: 0.85,
+    })
+    const blob = Array.isArray(converted) ? converted[0] : converted
+    if (!(blob instanceof Blob)) {
+      throw new Error("HEIC conversion returned an empty result.")
+    }
+    const jpeg = jpegFileFromBlob(blob, file.name)
+    if (jpeg.size <= TARGET_BYTES) return jpeg
+    // Downscale if the converted JPEG is still huge.
+    return await decodeToJpeg(jpeg)
+  } catch {
+    throw new Error(HEIC_FAIL)
+  }
+}
+
 /**
- * Normalize payment-slip MIME / oversized images before upload.
- * Size ceiling matches backend (5MB).
+ * Normalize payment-slip MIME / HEIC / oversized images before upload.
+ * Size ceiling matches backend (5MB). HEIC is converted to JPG automatically.
  */
 export async function normalizePaymentSlipFile(file: File): Promise<File> {
   if (!file || file.size <= 0) {
@@ -128,10 +161,6 @@ export async function normalizePaymentSlipFile(file: File): Promise<File> {
     return withMime(file, "application/pdf", "pdf")
   }
 
-  if (isHeicNameOrType(file)) {
-    throw new Error(HEIC_HELP)
-  }
-
   let kind: SniffedKind = "unknown"
   try {
     kind = sniffKind(await readHeader(file))
@@ -139,9 +168,11 @@ export async function normalizePaymentSlipFile(file: File): Promise<File> {
     kind = "unknown"
   }
 
-  if (kind === "heic") {
-    throw new Error(HEIC_HELP)
+  const isHeic = kind === "heic" || isHeicNameOrType(file)
+  if (isHeic) {
+    return await convertHeicToJpeg(file)
   }
+
   if (kind === "pdf") {
     return withMime(file, "application/pdf", "pdf")
   }
@@ -154,10 +185,10 @@ export async function normalizePaymentSlipFile(file: File): Promise<File> {
   try {
     return await decodeToJpeg(file)
   } catch {
-    throw new Error("Unable to process this photo. Please upload JPG, PNG, WEBP, or PDF (max 5MB).")
+    throw new Error("Unable to process this photo. Please upload JPG, PNG, WEBP, HEIC, or PDF (max 5MB).")
   }
 }
 
 export const PAYMENT_SLIP_ACCEPT =
-  "image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
-export const PAYMENT_SLIP_HINT = "Accepted: jpg, jpeg, png, webp, pdf (max 5MB)"
+  "image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.pdf"
+export const PAYMENT_SLIP_HINT = "Accepted: jpg, jpeg, png, webp, heic, pdf (max 5MB). HEIC is converted to JPG automatically."
