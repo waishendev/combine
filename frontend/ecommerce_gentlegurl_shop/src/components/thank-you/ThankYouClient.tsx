@@ -22,6 +22,7 @@ export default function ThankYouClient({ orderNo, orderId, paymentMethod }: Prop
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [note, setNote] = useState("");
@@ -278,6 +279,149 @@ export default function ThankYouClient({ orderNo, orderId, paymentMethod }: Prop
 
       {order && (
         <div className="mt-6 space-y-4 text-left text-sm text-[var(--foreground)]">
+          {(order.contact_name || order.contact_phone || (order.items && order.items.length > 0)) ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setIsDetailsOpen(true)}
+                className="group w-full rounded-2xl border border-[var(--card-border)] bg-[var(--card)]/95 p-4 text-left shadow-sm transition hover:border-[var(--accent)]/35 hover:shadow-md"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--accent-strong)]">
+                      Order details
+                    </p>
+                    {order.contact_name ? (
+                      <p className="mt-2 truncate text-base font-semibold text-[var(--foreground)]">
+                        {order.contact_name}
+                      </p>
+                    ) : null}
+                    {order.contact_phone ? (
+                      <p className={`${order.contact_name ? "mt-0.5" : "mt-2"} truncate text-sm text-[var(--foreground)]/75`}>
+                        {order.contact_phone}
+                      </p>
+                    ) : !order.contact_name ? (
+                      <p className="mt-2 text-sm text-[var(--foreground)]/75">Tap to review your order</p>
+                    ) : null}
+                  </div>
+                  <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--muted)]/55 px-3 py-1 text-xs font-semibold text-[var(--foreground)] transition group-hover:bg-[var(--accent)] group-hover:text-white">
+                    View
+                    <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    </svg>
+                  </span>
+                </div>
+              </button>
+
+              {isDetailsOpen ? (
+                <div
+                  className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 px-0 backdrop-blur-sm sm:items-center sm:px-4"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="order-details-title"
+                  onClick={() => setIsDetailsOpen(false)}
+                >
+                  <div
+                    className="flex max-h-[min(88dvh,40rem)] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-[var(--card-border)] bg-[var(--card)] shadow-2xl sm:rounded-2xl"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--card-border)] px-5 py-4">
+                      <div>
+                        <p id="order-details-title" className="text-lg font-semibold text-[var(--foreground)]">
+                          Order details
+                        </p>
+                        <p className="mt-0.5 text-xs text-[var(--foreground)]/65">Please confirm this looks right.</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsDetailsOpen(false)}
+                        className="rounded-lg p-1.5 text-[var(--foreground)]/60 transition hover:bg-[var(--muted)]/50 hover:text-[var(--foreground)]"
+                        aria-label="Close"
+                      >
+                        <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                      </button>
+                    </div>
+
+                    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-sm">
+                      {(order.contact_name || order.contact_phone) ? (
+                        <div className="rounded-xl bg-[var(--muted)]/35 px-4 py-3">
+                          {order.contact_name ? (
+                            <p className="font-semibold text-[var(--foreground)]">{order.contact_name}</p>
+                          ) : null}
+                          {order.contact_phone ? (
+                            <p className="mt-0.5 text-[var(--foreground)]/75">{order.contact_phone}</p>
+                          ) : null}
+                        </div>
+                      ) : null}
+
+                      {(order.items ?? []).length > 0 ? (
+                        <div className="space-y-2">
+                          {(order.items ?? []).map((item, index) => (
+                            <div
+                              key={`${item.name}-${index}`}
+                              className="flex items-start gap-3 rounded-xl border border-[var(--card-border)] px-3 py-3"
+                            >
+                              <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-[var(--muted)]/40">
+                                {item.image_url ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={item.image_url}
+                                    alt={item.name}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center text-[10px] font-medium text-[var(--foreground)]/40">
+                                    No photo
+                                  </div>
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="break-words font-semibold text-[var(--foreground)]">{item.name}</p>
+                                {item.variant_name ? (
+                                  <p className="break-words text-xs text-[var(--foreground)]/65">{item.variant_name}</p>
+                                ) : null}
+                                <p className="mt-1 text-sm font-semibold text-[var(--foreground)]">
+                                  RM {Number(item.line_total ?? 0).toFixed(2)}
+                                </p>
+                                <p className="mt-0.5 text-xs text-[var(--foreground)]/60">
+                                  Qty {item.quantity}
+                                  {item.quantity > 1 && typeof item.unit_price === "number"
+                                    ? ` · RM ${Number(item.unit_price).toFixed(2)} each`
+                                    : ""}
+                                </p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {order.pickup_store?.name ? (
+                        <div className="rounded-xl border border-[var(--card-border)] px-4 py-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <span className="shrink-0 text-[var(--foreground)]/60">Pickup</span>
+                            <span className="text-right font-medium text-[var(--foreground)]">{order.pickup_store.name}</span>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div className="shrink-0 border-t border-[var(--card-border)] px-5 py-4">
+                      <button
+                        type="button"
+                        onClick={() => setIsDetailsOpen(false)}
+                        className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[var(--accent-strong)]"
+                      >
+                        Close
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+
           <div className="rounded-lg border border-[var(--card-border)] bg-[var(--card)]/90 p-4 shadow-sm">
             <p className="font-medium">Order Summary</p>
             <div className="mt-2 space-y-2 text-[var(--foreground)]/80">

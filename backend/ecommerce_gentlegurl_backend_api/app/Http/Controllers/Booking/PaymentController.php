@@ -215,7 +215,13 @@ class PaymentController extends Controller
             'order_id' => ['nullable', 'integer', 'required_without:order_no'],
         ]);
 
-        $query = Booking::query();
+        $query = Booking::query()->with([
+            'customer:id,name,phone,email',
+            'service:id,name,cn_name',
+            'staff:id,name',
+            'storeLocation:id,name',
+            'itemPhotos',
+        ]);
         if (! empty($validated['order_no'])) {
             $query->where('booking_code', $validated['order_no']);
         }
@@ -237,6 +243,10 @@ class PaymentController extends Controller
         $checkoutOrder = $this->resolveDepositCheckoutOrder((int) $booking->id);
         $resolved = $this->resolvePublicBookingPaymentContext($booking, $payment, $checkoutOrder);
 
+        $contactName = trim((string) ($booking->billing_name ?: $booking->guest_name ?: $booking->customer?->name ?: ''));
+        $contactPhone = trim((string) ($booking->billing_phone ?: $booking->guest_phone ?: $booking->customer?->phone ?: ''));
+        $contactEmail = trim((string) ($booking->billing_email ?: $booking->guest_email ?: $booking->customer?->email ?: ''));
+
         return $this->respond([
             'order_id' => (int) $booking->id,
             'order_no' => (string) $booking->booking_code,
@@ -249,6 +259,10 @@ class PaymentController extends Controller
             'checkout_order_no' => $resolved['checkout_order_no'],
             'payment_status' => strtolower((string) ($booking->payment_status ?? 'UNPAID')),
             'status' => strtolower((string) ($booking->status ?? 'HOLD')),
+            'contact_name' => $contactName !== '' ? $contactName : null,
+            'contact_phone' => $contactPhone !== '' ? $contactPhone : null,
+            'contact_email' => $contactEmail !== '' ? $contactEmail : null,
+            'bookings' => [$this->mapPublicLookupBookingSummary($booking)],
             'bank_account' => $resolved['bank_account'],
             'uploads' => array_values(array_filter([
                 data_get($payment?->raw_response, 'manual_slip_url') ? [
@@ -836,6 +850,78 @@ class PaymentController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * @return array{
+     *   booking_code: string,
+     *   service_name: string|null,
+     *   service_cn_name: string|null,
+     *   staff_name: string|null,
+     *   branch_name: string|null,
+     *   start_at: string|null,
+     *   end_at: string|null,
+     *   amount: float,
+     *   add_ons: list<array{name: string, cn_name: string|null}>,
+     *   customer_remarks: string|null,
+     *   photos: list<array{id: int, file_url: string|null, original_name: string|null}>
+     * }
+     */
+    private function mapPublicLookupBookingSummary(Booking $booking, ?float $amount = null): array
+    {
+        $serviceName = trim((string) ($booking->service?->name ?? ''));
+        $serviceCnName = trim((string) ($booking->service?->cn_name ?? ''));
+        $staffName = trim((string) ($booking->staff?->name ?? ''));
+        $branchName = trim((string) ($booking->storeLocation?->name ?? ''));
+        $remarks = BookingNotes::customerRemarksForDisplay($booking->notes);
+
+        $addOns = collect(is_array($booking->addon_items_json) ? $booking->addon_items_json : [])
+            ->map(function ($item) {
+                if (! is_array($item)) {
+                    return null;
+                }
+                $name = trim((string) ($item['name'] ?? $item['label'] ?? $item['service_name'] ?? ''));
+                if ($name === '') {
+                    return null;
+                }
+                $cnName = trim((string) ($item['cn_name'] ?? $item['cn_label'] ?? $item['linked_cn_name'] ?? ''));
+
+                return [
+                    'name' => $name,
+                    'cn_name' => $cnName !== '' ? $cnName : null,
+                ];
+            })
+            ->filter()
+            ->values()
+            ->all();
+
+        $photos = ($booking->relationLoaded('itemPhotos') ? $booking->itemPhotos : $booking->itemPhotos()->get())
+            ->map(function ($photo) {
+                $url = trim((string) ($photo->file_url ?? ''));
+
+                return [
+                    'id' => (int) $photo->id,
+                    'file_url' => $url !== '' ? $url : null,
+                    'original_name' => ($name = trim((string) ($photo->original_name ?? ''))) !== '' ? $name : null,
+                ];
+            })
+            ->filter(fn ($photo) => ! empty($photo['file_url']))
+            ->values()
+            ->all();
+
+        return [
+            'booking_code' => (string) ($booking->booking_code ?: ('BOOKING-' . $booking->id)),
+            'service_name' => $serviceName !== '' ? $serviceName : null,
+            'service_cn_name' => $serviceCnName !== '' ? $serviceCnName : null,
+            'staff_name' => $staffName !== '' ? $staffName : null,
+            'branch_name' => $branchName !== '' ? $branchName : null,
+            'start_at' => optional($booking->start_at)?->toIso8601String(),
+            'end_at' => optional($booking->end_at)?->toIso8601String(),
+            'amount' => round((float) ($amount ?? $booking->deposit_amount ?? 0), 2),
+            'add_ons' => $addOns,
+            'customer_remarks' => $remarks,
+            'photos' => $photos,
+        ];
     }
 
     /**

@@ -71,8 +71,10 @@ export function AuthProvider({
     setLoading(true);
     try {
       await logoutCustomer();
-      setUser(null);
+    } catch {
+      // Clear local auth even if the API call fails (e.g. 419/401).
     } finally {
+      setUser(null);
       setLoading(false);
     }
   }, []);

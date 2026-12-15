@@ -8,6 +8,7 @@ import { bankQrImageStandardClass, BANK_QR_IMAGE_HEIGHT, BANK_QR_IMAGE_WIDTH } f
 import SlipUploadSuccessModal from "@/components/orders/SlipUploadSuccessModal";
 import { normalizePaymentSlipFile, PAYMENT_SLIP_ACCEPT, PAYMENT_SLIP_HINT } from "@/lib/normalizePaymentSlipFile";
 import { savePaymentResultSession } from "@/lib/paymentResultSession";
+import { formatBookingDateTime } from "@/lib/bookingTime";
 
 type Props = {
   orderNo?: string | null;
@@ -34,6 +35,8 @@ export default function ThankYouClient({ orderNo, orderId, paymentMethod }: Prop
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
+  const [previewPhoto, setPreviewPhoto] = useState<{ url: string; alt: string } | null>(null);
   const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [note, setNote] = useState("");
@@ -269,11 +272,233 @@ export default function ThankYouClient({ orderNo, orderId, paymentMethod }: Prop
 
       {order && (
         <div className="mt-6 space-y-4 text-left text-sm text-[var(--foreground)]">
+          {(order.contact_name || order.contact_phone || (order.bookings && order.bookings.length > 0)) ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setIsDetailsOpen(true)}
+                className="group w-full rounded-2xl border border-[var(--card-border)] bg-[var(--card)]/95 p-4 text-left shadow-sm transition hover:border-[var(--accent)]/35 hover:shadow-md"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--accent-strong)]">
+                      Booking details
+                    </p>
+                    {order.contact_name ? (
+                      <p className="mt-2 truncate text-base font-semibold text-[var(--foreground)]">
+                        {order.contact_name}
+                      </p>
+                    ) : null}
+                    {order.contact_phone ? (
+                      <p className={`${order.contact_name ? "mt-0.5" : "mt-2"} truncate text-sm text-[var(--foreground)]/75`}>
+                        {order.contact_phone}
+                      </p>
+                    ) : !order.contact_name ? (
+                      <p className="mt-2 text-sm text-[var(--foreground)]/75">Tap to review your booking</p>
+                    ) : null}
+                  </div>
+                  <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--muted)]/55 px-3 py-1 text-xs font-semibold text-[var(--foreground)] transition group-hover:bg-[var(--accent)] group-hover:text-white">
+                    View
+                    <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    </svg>
+                  </span>
+                </div>
+              </button>
+
+              {isDetailsOpen ? (
+                <div
+                  className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 px-0 backdrop-blur-sm sm:items-center sm:px-4"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="booking-details-title"
+                  onClick={() => setIsDetailsOpen(false)}
+                >
+                  <div
+                    className="flex max-h-[min(88dvh,40rem)] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-[var(--card-border)] bg-[var(--card)] shadow-2xl sm:rounded-2xl"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--card-border)] px-5 py-4">
+                      <div>
+                        <p id="booking-details-title" className="text-lg font-semibold text-[var(--foreground)]">
+                          Booking details
+                        </p>
+                        <p className="mt-0.5 text-xs text-[var(--foreground)]/65">Please confirm this looks right.</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsDetailsOpen(false)}
+                        className="rounded-lg p-1.5 text-[var(--foreground)]/60 transition hover:bg-[var(--muted)]/50 hover:text-[var(--foreground)]"
+                        aria-label="Close"
+                      >
+                        <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                      </button>
+                    </div>
+
+                    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-sm">
+                      {(order.contact_name || order.contact_phone) ? (
+                        <div className="rounded-xl bg-[var(--muted)]/35 px-4 py-3">
+                          {order.contact_name ? (
+                            <p className="font-semibold text-[var(--foreground)]">{order.contact_name}</p>
+                          ) : null}
+                          {order.contact_phone ? (
+                            <p className="mt-0.5 text-[var(--foreground)]/75">{order.contact_phone}</p>
+                          ) : null}
+                        </div>
+                      ) : null}
+
+                      {(order.bookings ?? []).map((booking, index) => {
+                        const when = booking.start_at
+                          ? formatBookingDateTime({
+                              starts_at: booking.start_at,
+                              end_at: booking.end_at,
+                            })
+                          : null;
+
+                        return (
+                          <div
+                            key={booking.booking_code}
+                            className="rounded-xl border border-[var(--card-border)] px-4 py-3"
+                          >
+                            {(order.bookings?.length ?? 0) > 1 ? (
+                              <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--foreground)]/50">
+                                Appointment {index + 1}
+                              </p>
+                            ) : null}
+                            <div className="min-w-0">
+                              {booking.service_name ? (
+                                <>
+                                  <p className="break-words font-semibold text-[var(--foreground)]">{booking.service_name}</p>
+                                  {booking.service_cn_name ? (
+                                    <p className="break-words text-xs text-[var(--foreground)]/65">{booking.service_cn_name}</p>
+                                  ) : null}
+                                </>
+                              ) : (
+                                <p className="font-semibold text-[var(--foreground)]">Appointment</p>
+                              )}
+                            </div>
+                            <div className="mt-3 space-y-2 text-[var(--foreground)]/80">
+                              {typeof booking.amount === "number" ? (
+                                <div className="flex items-start justify-between gap-3">
+                                  <span className="shrink-0 text-[var(--foreground)]/60">Deposit</span>
+                                  <span className="text-right font-semibold text-[var(--foreground)]">
+                                    RM {Number(booking.amount).toFixed(2)}
+                                  </span>
+                                </div>
+                              ) : null}
+                              {booking.staff_name ? (
+                                <div className="flex items-start justify-between gap-3">
+                                  <span className="shrink-0 text-[var(--foreground)]/60">Staff</span>
+                                  <span className="text-right font-medium text-[var(--foreground)]">{booking.staff_name}</span>
+                                </div>
+                              ) : null}
+                              {when ? (
+                                <div className="flex items-start justify-between gap-3">
+                                  <span className="shrink-0 text-[var(--foreground)]/60">When</span>
+                                  <span className="text-right font-medium text-[var(--foreground)]">{when}</span>
+                                </div>
+                              ) : null}
+                              {booking.branch_name ? (
+                                <div className="flex items-start justify-between gap-3">
+                                  <span className="shrink-0 text-[var(--foreground)]/60">Branch</span>
+                                  <span className="text-right font-medium text-[var(--foreground)]">{booking.branch_name}</span>
+                                </div>
+                              ) : null}
+                              <div className="flex items-start justify-between gap-3">
+                                <span className="shrink-0 text-[var(--foreground)]/60">Booking</span>
+                                <span className="break-all text-right font-mono text-xs font-semibold text-[var(--foreground)]">
+                                  {booking.booking_code}
+                                </span>
+                              </div>
+                            </div>
+
+                            {(booking.add_ons ?? []).length > 0 ? (
+                              <div className="mt-3 rounded-lg bg-[var(--muted)]/30 px-3 py-2">
+                                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--foreground)]/50">
+                                  Add-ons
+                                </p>
+                                <ul className="mt-1.5 space-y-1">
+                                  {(booking.add_ons ?? []).map((addon, addonIndex) => (
+                                    <li key={`${booking.booking_code}-addon-${addonIndex}`} className="text-sm text-[var(--foreground)]">
+                                      <span className="font-medium">+ {addon.name}</span>
+                                      {addon.cn_name ? (
+                                        <span className="mt-0.5 block text-xs text-[var(--foreground)]/60">{addon.cn_name}</span>
+                                      ) : null}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            ) : null}
+
+                            {booking.customer_remarks ? (
+                              <div className="mt-3 rounded-lg bg-[var(--muted)]/30 px-3 py-2">
+                                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--foreground)]/50">
+                                  Remarks
+                                </p>
+                                <p className="mt-1.5 whitespace-pre-wrap break-words text-sm text-[var(--foreground)]">
+                                  {booking.customer_remarks}
+                                </p>
+                              </div>
+                            ) : null}
+
+                            {(booking.photos ?? []).length > 0 ? (
+                              <div className="mt-3">
+                                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--foreground)]/50">
+                                  Reference photo
+                                </p>
+                                <div className="mt-2 grid grid-cols-3 gap-2">
+                                  {(booking.photos ?? []).map((photo) =>
+                                    photo.file_url ? (
+                                      <button
+                                        key={photo.id}
+                                        type="button"
+                                        onClick={() =>
+                                          setPreviewPhoto({
+                                            url: photo.file_url as string,
+                                            alt: photo.original_name || "Reference photo",
+                                          })
+                                        }
+                                        className="relative aspect-square overflow-hidden rounded-lg border border-[var(--card-border)] bg-[var(--muted)]/30 transition hover:opacity-90"
+                                      >
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                          src={photo.file_url}
+                                          alt={photo.original_name || "Reference photo"}
+                                          className="h-full w-full object-cover"
+                                        />
+                                      </button>
+                                    ) : null,
+                                  )}
+                                </div>
+                              </div>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="shrink-0 border-t border-[var(--card-border)] px-5 py-4">
+                      <button
+                        type="button"
+                        onClick={() => setIsDetailsOpen(false)}
+                        className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[var(--accent-strong)]"
+                      >
+                        Close
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+
           <div className="rounded-lg border border-[var(--card-border)] bg-[var(--card)]/90 p-4 shadow-sm">
             <p className="font-medium">Order Summary</p>
             <div className="mt-2 space-y-2 text-[var(--foreground)]/80">
               <div className="flex items-center justify-between">
-                <span className="text-[var(--foreground)]/70">Amount</span>
+                <span className="text-[var(--foreground)]/70">Deposit</span>
                 <span className="font-semibold">RM {Number(order.grand_total).toFixed(2)}</span>
               </div>
               <div className="flex items-center justify-between">
@@ -557,6 +782,43 @@ export default function ThankYouClient({ orderNo, orderId, paymentMethod }: Prop
         amount={order?.grand_total}
         entityLabel={lookupSource === "booking" ? "booking" : "order"}
       />
+
+      {previewPhoto ? (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reference photo"
+          onClick={() => setPreviewPhoto(null)}
+        >
+          <div
+            className="relative w-full max-w-lg overflow-hidden rounded-2xl bg-[var(--card)] shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--card-border)] px-4 py-3">
+              <p className="text-sm font-semibold text-[var(--foreground)]">Reference photo</p>
+              <button
+                type="button"
+                onClick={() => setPreviewPhoto(null)}
+                className="rounded-lg p-1.5 text-[var(--foreground)]/60 transition hover:bg-[var(--muted)]/50 hover:text-[var(--foreground)]"
+                aria-label="Close"
+              >
+                <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            <div className="bg-black/5 p-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={previewPhoto.url}
+                alt={previewPhoto.alt}
+                className="mx-auto max-h-[min(70dvh,32rem)] w-full rounded-xl object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }

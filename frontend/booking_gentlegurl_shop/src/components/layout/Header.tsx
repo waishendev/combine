@@ -35,10 +35,15 @@ export function Header({ logoUrl }: { logoUrl?: string | null }) {
   const resolvedLogoUrl = logoUrl || fallbackLogo;
   
   const onLogout = async () => {
-    await logout();
     setUserMenuOpen(false);
     setMobileUserMenuOpen(false);
-    router.push("/");
+    setWalletBalance(null);
+    try {
+      await logout();
+    } finally {
+      router.push("/");
+      router.refresh();
+    }
   };
 
   useEffect(() => {

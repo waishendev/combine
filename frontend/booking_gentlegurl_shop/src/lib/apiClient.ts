@@ -724,6 +724,20 @@ export async function uploadBookingPaymentSlip(bookingId: number | string, file:
   return response.data;
 }
 
+export type BookingLookupSummary = {
+  booking_code: string;
+  service_name?: string | null;
+  service_cn_name?: string | null;
+  staff_name?: string | null;
+  branch_name?: string | null;
+  start_at?: string | null;
+  end_at?: string | null;
+  amount?: number | null;
+  add_ons?: Array<{ name: string; cn_name?: string | null }> | null;
+  customer_remarks?: string | null;
+  photos?: Array<{ id: number; file_url?: string | null; original_name?: string | null }> | null;
+};
+
 export type BookingOrderLookupResponse = {
   order_id: number;
   order_no: string;
@@ -737,6 +751,10 @@ export type BookingOrderLookupResponse = {
   receipt_public_url?: string | null;
   payment_status: string;
   status: string;
+  contact_name?: string | null;
+  contact_phone?: string | null;
+  contact_email?: string | null;
+  bookings?: BookingLookupSummary[];
   bank_account?: {
     bank_name?: string | null;
     account_name?: string | null;

@@ -37,6 +37,7 @@ use Carbon\Carbon;
 use App\Support\BranchEmailPresentation;
 use App\Support\Pricing\ProductPricing;
 use App\Support\WorkspaceType;
+use App\Support\BookingNotes;
 use App\Support\FrontendUrlResolver;
 use App\Services\SettingService;
 use Illuminate\Http\Request;
@@ -602,7 +603,14 @@ class PublicCheckoutController extends Controller
             'order_id' => ['nullable', 'integer', 'required_without:order_no'],
         ]);
 
-        $orderQuery = Order::with(['bankAccount', 'uploads', 'pickupStore'])
+        $orderQuery = Order::with([
+            'bankAccount',
+            'uploads',
+            'pickupStore',
+            'customer',
+            'items.product.coverImage',
+            'serviceItems',
+        ])
             ->when(! empty($validated['order_no']), fn($query) => $query->where('order_number', $validated['order_no']));
 
         if (!empty($validated['order_id'])) {
@@ -614,6 +622,145 @@ class PublicCheckoutController extends Controller
         if (!$order) {
             return $this->respondError(__('Order not found.'), 404);
         }
+
+        $contactName = trim((string) ($order->shipping_name ?: $order->billing_name ?: $order->customer?->name ?: ''));
+        $contactPhone = trim((string) ($order->shipping_phone ?: $order->billing_phone ?: $order->customer?->phone ?: ''));
+        $contactEmail = trim((string) ($order->customer?->email ?: ''));
+
+        // Booking cart checkout links via order_items.booking_id (not order_service_items).
+        $bookingIds = collect()
+            ->merge($order->items->pluck('booking_id'))
+            ->merge($order->serviceItems->pluck('booking_id'))
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => $id > 0)
+            ->unique()
+            ->values();
+
+        $linkedBookings = $bookingIds->isEmpty()
+            ? collect()
+            : Booking::query()
+                ->with([
+                    'customer:id,name,phone,email',
+                    'service:id,name,cn_name',
+                    'staff:id,name',
+                    'storeLocation:id,name',
+                    'itemPhotos',
+                ])
+                ->whereIn('id', $bookingIds->all())
+                ->orderBy('start_at')
+                ->get();
+
+        // Booking checkout stores guest email on the booking row, not the order.
+        if (($contactEmail === '' || $contactName === '' || $contactPhone === '') && $linkedBookings->isNotEmpty()) {
+            $booking = $linkedBookings->first();
+            if ($contactName === '') {
+                $contactName = trim((string) ($booking->billing_name ?: $booking->guest_name ?: $booking->customer?->name ?: ''));
+            }
+            if ($contactPhone === '') {
+                $contactPhone = trim((string) ($booking->billing_phone ?: $booking->guest_phone ?: $booking->customer?->phone ?: ''));
+            }
+            if ($contactEmail === '') {
+                $contactEmail = trim((string) ($booking->billing_email ?: $booking->guest_email ?: $booking->customer?->email ?: ''));
+            }
+        }
+
+        $amountByBookingId = $order->items
+            ->filter(function ($item) {
+                $lineType = strtolower((string) ($item->line_type ?? ''));
+
+                return in_array($lineType, ['booking_deposit', 'booking_addon'], true)
+                    && (int) ($item->booking_id ?? 0) > 0;
+            })
+            ->groupBy(fn ($item) => (int) $item->booking_id)
+            ->map(function ($rows) {
+                return round((float) $rows->sum(fn ($row) => (float) ($row->effective_line_total ?? $row->line_total_snapshot ?? $row->line_total ?? 0)), 2);
+            });
+
+        $bookingSummaries = $linkedBookings->map(function (Booking $booking) use ($amountByBookingId) {
+            $serviceName = trim((string) ($booking->service?->name ?? ''));
+            $serviceCnName = trim((string) ($booking->service?->cn_name ?? ''));
+            $staffName = trim((string) ($booking->staff?->name ?? ''));
+            $branchName = trim((string) ($booking->storeLocation?->name ?? ''));
+            $amount = $amountByBookingId->get((int) $booking->id);
+            if ($amount === null) {
+                $amount = round((float) ($booking->deposit_amount ?? 0), 2);
+            }
+            $remarks = BookingNotes::customerRemarksForDisplay($booking->notes);
+
+            $addOns = collect(is_array($booking->addon_items_json) ? $booking->addon_items_json : [])
+                ->map(function ($item) {
+                    if (! is_array($item)) {
+                        return null;
+                    }
+                    $name = trim((string) ($item['name'] ?? $item['label'] ?? $item['service_name'] ?? ''));
+                    if ($name === '') {
+                        return null;
+                    }
+                    $cnName = trim((string) ($item['cn_name'] ?? $item['cn_label'] ?? $item['linked_cn_name'] ?? ''));
+
+                    return [
+                        'name' => $name,
+                        'cn_name' => $cnName !== '' ? $cnName : null,
+                    ];
+                })
+                ->filter()
+                ->values()
+                ->all();
+
+            $photos = $booking->itemPhotos
+                ->map(function ($photo) {
+                    $url = trim((string) ($photo->file_url ?? ''));
+
+                    return [
+                        'id' => (int) $photo->id,
+                        'file_url' => $url !== '' ? $url : null,
+                        'original_name' => ($name = trim((string) ($photo->original_name ?? ''))) !== '' ? $name : null,
+                    ];
+                })
+                ->filter(fn ($photo) => ! empty($photo['file_url']))
+                ->values()
+                ->all();
+
+            return [
+                'booking_code' => (string) ($booking->booking_code ?: ('BOOKING-' . $booking->id)),
+                'service_name' => $serviceName !== '' ? $serviceName : null,
+                'service_cn_name' => $serviceCnName !== '' ? $serviceCnName : null,
+                'staff_name' => $staffName !== '' ? $staffName : null,
+                'branch_name' => $branchName !== '' ? $branchName : null,
+                'start_at' => optional($booking->start_at)?->toIso8601String(),
+                'end_at' => optional($booking->end_at)?->toIso8601String(),
+                'amount' => $amount,
+                'add_ons' => $addOns,
+                'customer_remarks' => $remarks,
+                'photos' => $photos,
+            ];
+        })->values()->all();
+
+        $itemSummaries = $order->items
+            ->filter(function ($item) {
+                $lineType = strtolower((string) ($item->line_type ?? ''));
+                // Hide internal booking deposit/addon rows from ecommerce-style item confirmation.
+                return ! in_array($lineType, ['booking_deposit', 'booking_addon'], true);
+            })
+            ->map(function ($item) {
+                $name = trim((string) ($item->display_name_snapshot ?: $item->product_name_snapshot ?: ''));
+                $variant = trim((string) ($item->variant_name_snapshot ?? ''));
+                $qty = max(1, (int) ($item->quantity ?? 0));
+                $lineTotal = round((float) ($item->effective_line_total ?? $item->line_total_snapshot ?? $item->line_total ?? 0), 2);
+                $unitPrice = round((float) ($item->effective_unit_price ?? $item->unit_price_snapshot ?? $item->price_snapshot ?? ($qty > 0 ? $lineTotal / $qty : 0)), 2);
+                $imageUrl = $item->product?->cover_image_url ?: null;
+
+                return [
+                    'name' => $name !== '' ? $name : 'Item',
+                    'variant_name' => $variant !== '' ? $variant : null,
+                    'quantity' => $qty,
+                    'unit_price' => $unitPrice,
+                    'line_total' => $lineTotal,
+                    'image_url' => is_string($imageUrl) && $imageUrl !== '' ? $imageUrl : null,
+                ];
+            })
+            ->values()
+            ->all();
 
         $bankAccount = $order->bankAccount ? [
             'id' => $order->bankAccount->id,
@@ -650,6 +797,11 @@ class PublicCheckoutController extends Controller
             'payment_url' => $order->payment_url,
             'payment_status' => $order->payment_status,
             'status' => $order->status,
+            'contact_name' => $contactName !== '' ? $contactName : null,
+            'contact_phone' => $contactPhone !== '' ? $contactPhone : null,
+            'contact_email' => $contactEmail !== '' ? $contactEmail : null,
+            'bookings' => $bookingSummaries,
+            'items' => $itemSummaries,
             'receipt_public_url' => $this->resolveReceiptUrl($order),
             'bank_account' => $bankAccount,
             'pickup_store' => $order->pickupStore ? [

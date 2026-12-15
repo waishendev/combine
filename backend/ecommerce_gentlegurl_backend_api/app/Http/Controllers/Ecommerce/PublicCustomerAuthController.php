@@ -170,6 +170,14 @@ class PublicCustomerAuthController extends Controller
 
     public function logout(Request $request)
     {
+        $customer = $request->user('customer') ?? $request->user();
+        if ($customer && method_exists($customer, 'currentAccessToken')) {
+            $token = $customer->currentAccessToken();
+            if ($token) {
+                $token->delete();
+            }
+        }
+
         auth('customer')->logout();
 
         $request->session()->invalidate();

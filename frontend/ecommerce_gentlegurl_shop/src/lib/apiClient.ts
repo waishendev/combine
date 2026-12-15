@@ -799,6 +799,15 @@ export type PickupStoreLocation = PublicStoreLocation & {
   ineligibility_reason: string | null;
 };
 
+export type OrderLookupItemSummary = {
+  name: string;
+  variant_name?: string | null;
+  quantity: number;
+  unit_price?: number | null;
+  line_total?: number | null;
+  image_url?: string | null;
+};
+
 export type OrderLookupResponse = {
   order_id: number;
   order_no: string;
@@ -809,6 +818,10 @@ export type OrderLookupResponse = {
   payment_url?: string | null;
   payment_status: string;
   status: string;
+  contact_name?: string | null;
+  contact_phone?: string | null;
+  contact_email?: string | null;
+  items?: OrderLookupItemSummary[];
   bank_account?: PublicBankAccount | null;
   pickup_store?: PublicStoreLocation | null;
   uploads: { id: number; file_url: string | null; status?: string; note?: string | null; created_at: string }[];

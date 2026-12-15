@@ -2,12 +2,19 @@
 
 @import "react-international-phone/style.css";
 
-/* POS body-level modals — above mobile cart/settlement sheets (z-index 130) and sidebar (161). */
+/* POS body-level modals — above mobile cart/settlement sheets (z-index 130) and sidebar (161).
+   Do NOT use inset:0 on this host: an empty full-viewport layer at z-200 sits above the
+   Header menu (z-50) / Sidebar (z-161). iOS home-screen PWAs often still steal taps from
+   pointer-events:none fixed overlays after long sessions. Children (`.pos-body-stack-modal*`)
+   already provide their own fixed inset coverage when a modal is open. */
 .pos-appt-body-modals {
   position: fixed;
-  inset: 0;
   z-index: 200;
   pointer-events: none;
+}
+
+.pos-appt-body-modals:empty {
+  display: none;
 }
 
 .pos-appt-body-modals:not(:empty) ~ .pos-floating-settlement-bar,

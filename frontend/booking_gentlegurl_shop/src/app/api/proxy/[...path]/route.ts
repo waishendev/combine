@@ -1,5 +1,84 @@
 import { NextRequest, NextResponse } from "next/server";
 
+function applyUpstreamSetCookies(nextResponse: NextResponse, backendResponse: Response) {
+  const setCookieHeaders = backendResponse.headers.getSetCookie?.() || [];
+  const cookieStrings =
+    setCookieHeaders.length > 0
+      ? setCookieHeaders
+      : (() => {
+          const single = backendResponse.headers.get("set-cookie");
+          if (!single) return [] as string[];
+          // Split carefully: cookie pairs are comma-separated, but Expires values also contain commas.
+          return single.split(/,\s*(?=[^;]+=[^;]*)/);
+        })();
+
+  cookieStrings.forEach((cookieString) => {
+    const parts = cookieString.split(";");
+    const [nameValue] = parts;
+    const eq = nameValue.indexOf("=");
+    if (eq < 0) return;
+
+    const name = nameValue.slice(0, eq).trim();
+    // Empty values must be kept — logout clears session cookies with blank values.
+    const value = nameValue.slice(eq + 1).trim();
+    if (!name) return;
+
+    let httpOnly = false;
+    let sameSite: "strict" | "lax" | "none" = "lax";
+    let path = "/";
+    let maxAge: number | undefined;
+    let secure = false;
+    let expires: Date | undefined;
+
+    parts.slice(1).forEach((attr) => {
+      const trimmed = attr.trim().toLowerCase();
+      if (trimmed === "httponly") httpOnly = true;
+      if (trimmed === "secure") secure = true;
+      if (trimmed.startsWith("samesite=")) {
+        const samesiteValue = trimmed.split("=")[1];
+        if (samesiteValue === "strict" || samesiteValue === "none") {
+          sameSite = samesiteValue;
+        }
+      }
+      if (trimmed.startsWith("path=")) {
+        path = attr.trim().substring(5);
+      }
+      if (trimmed.startsWith("max-age=")) {
+        maxAge = parseInt(trimmed.split("=")[1], 10);
+      }
+      if (trimmed.startsWith("expires=")) {
+        expires = new Date(attr.trim().substring(8));
+      }
+    });
+
+    const shouldDelete =
+      value === "" ||
+      maxAge === 0 ||
+      (expires instanceof Date && !Number.isNaN(expires.getTime()) && expires.getTime() <= Date.now());
+
+    if (shouldDelete) {
+      nextResponse.cookies.set(name, "", {
+        httpOnly,
+        sameSite,
+        path,
+        secure,
+        maxAge: 0,
+        expires: new Date(0),
+      });
+      return;
+    }
+
+    nextResponse.cookies.set(name, value, {
+      httpOnly,
+      sameSite,
+      path,
+      secure,
+      ...(typeof maxAge === "number" && Number.isFinite(maxAge) ? { maxAge } : {}),
+      ...(expires && !Number.isNaN(expires.getTime()) ? { expires } : {}),
+    });
+  });
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
@@ -171,112 +250,7 @@ async function handleRequest(
         status: backendResponse.status,
       });
 
-      // Handle set-cookie headers - use getAll() to get all set-cookie headers
-      const setCookieHeaders = backendResponse.headers.getSetCookie?.() || [];
-      
-      // Fallback: if getAll() is not available, try get() and parse manually
-      if (setCookieHeaders.length === 0) {
-        const setCookieHeader = backendResponse.headers.get("set-cookie");
-        if (setCookieHeader) {
-          // Parse comma-separated cookies (but be careful with dates that contain commas)
-          // Simple approach: split by ", " but this might break with complex cookies
-          const cookieStrings = setCookieHeader.split(/,\s*(?=\w+\=)/);
-          cookieStrings.forEach((cookieString) => {
-            const parts = cookieString.split(";");
-            const [nameValue] = parts;
-            const [name, ...valueParts] = nameValue.split("=");
-            const value = valueParts.join("=");
-
-            if (!name || !value) return;
-
-            let httpOnly = false;
-            let sameSite: "strict" | "lax" | "none" = "lax";
-            let path = "/";
-            let maxAge: number | undefined;
-            let secure = false;
-            let expires: Date | undefined;
-
-            parts.slice(1).forEach((attr) => {
-              const trimmed = attr.trim().toLowerCase();
-              if (trimmed === "httponly") httpOnly = true;
-              if (trimmed === "secure") secure = true;
-              if (trimmed.startsWith("samesite=")) {
-                const samesiteValue = trimmed.split("=")[1];
-                if (samesiteValue === "strict" || samesiteValue === "none") {
-                  sameSite = samesiteValue;
-                }
-              }
-              if (trimmed.startsWith("path=")) {
-                path = trimmed.split("=")[1];
-              }
-              if (trimmed.startsWith("max-age=")) {
-                maxAge = parseInt(trimmed.split("=")[1], 10);
-              }
-              if (trimmed.startsWith("expires=")) {
-                const expiresValue = attr.trim().substring(8);
-                expires = new Date(expiresValue);
-              }
-            });
-
-            nextResponse.cookies.set(name.trim(), value.trim(), {
-              httpOnly,
-              sameSite,
-              path,
-              secure,
-              ...(maxAge && { maxAge }),
-              ...(expires && { expires }),
-            });
-          });
-        }
-      } else {
-        // Use getAll() result - parse each cookie string
-        setCookieHeaders.forEach((cookieString) => {
-          const parts = cookieString.split(";");
-          const [nameValue] = parts;
-          const [name, ...valueParts] = nameValue.split("=");
-          const value = valueParts.join("=");
-
-          if (!name || !value) return;
-
-          let httpOnly = false;
-          let sameSite: "strict" | "lax" | "none" = "lax";
-          let path = "/";
-          let maxAge: number | undefined;
-          let secure = false;
-          let expires: Date | undefined;
-
-          parts.slice(1).forEach((attr) => {
-            const trimmed = attr.trim().toLowerCase();
-            if (trimmed === "httponly") httpOnly = true;
-            if (trimmed === "secure") secure = true;
-            if (trimmed.startsWith("samesite=")) {
-              const samesiteValue = trimmed.split("=")[1];
-              if (samesiteValue === "strict" || samesiteValue === "none") {
-                sameSite = samesiteValue;
-              }
-            }
-            if (trimmed.startsWith("path=")) {
-              path = trimmed.split("=")[1];
-            }
-            if (trimmed.startsWith("max-age=")) {
-              maxAge = parseInt(trimmed.split("=")[1], 10);
-            }
-            if (trimmed.startsWith("expires=")) {
-              const expiresValue = attr.trim().substring(8);
-              expires = new Date(expiresValue);
-            }
-          });
-
-          nextResponse.cookies.set(name.trim(), value.trim(), {
-            httpOnly,
-            sameSite,
-            path,
-            secure,
-            ...(maxAge && { maxAge }),
-            ...(expires && { expires }),
-          });
-        });
-      }
+      applyUpstreamSetCookies(nextResponse, backendResponse);
 
       return nextResponse;
     }
