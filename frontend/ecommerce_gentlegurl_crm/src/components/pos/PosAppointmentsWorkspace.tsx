@@ -5700,6 +5700,8 @@ export default function PosAppointmentsWorkspace({
     const root = document.createElement('div')
     root.className = 'pos-appt-body-modals'
     root.setAttribute('data-pos-appt-body-modals', '')
+    root.hidden = true
+    root.setAttribute('inert', '')
     document.body.appendChild(root)
     setBodyModalRoot(root)
     return () => {
@@ -5759,6 +5761,17 @@ export default function PosAppointmentsWorkspace({
     if (typeof document === 'undefined') return
     if (!bodyModalRoot) return
     document.body.appendChild(bodyModalRoot)
+    // Keep empty host out of iOS hit-testing while switching bookings / closing modals.
+    const syncModalHostHitTesting = () => {
+      const active = bodyModalRoot.childElementCount > 0
+      bodyModalRoot.hidden = !active
+      if (active) bodyModalRoot.removeAttribute('inert')
+      else bodyModalRoot.setAttribute('inert', '')
+    }
+    syncModalHostHitTesting()
+    const observer = new MutationObserver(syncModalHostHitTesting)
+    observer.observe(bodyModalRoot, { childList: true })
+    return () => observer.disconnect()
   }, [compactPosBodyModalOpen, bodyModalRoot])
 
   useLayoutEffect(() => {
@@ -6957,19 +6970,19 @@ export default function PosAppointmentsWorkspace({
                   .filter(Boolean)
                   .join(' ')}
               >
-                <span className="pos-floating-settlement-bar-leading flex min-w-0 items-center gap-3">
+                <span className="pos-floating-settlement-bar-leading flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
                   <span className="pos-floating-settlement-bar-icon inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm">
                     <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                     </svg>
                   </span>
-                  <span className="flex min-w-0 flex-col items-start text-left">
-                    <span className="pos-floating-settlement-bar-subtitle text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
+                  <span className="flex min-w-0 flex-1 flex-col items-start overflow-hidden text-left">
+                    <span className="pos-floating-settlement-bar-subtitle max-w-full truncate text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
                       {appointmentDetailLoading
                         ? 'Loading appointment…'
                         : appointmentDetail?.booking_code ?? 'Appointment selected'}
                     </span>
-                    <span className="pos-floating-settlement-bar-title truncate text-sm font-bold text-gray-900">
+                    <span className="pos-floating-settlement-bar-title line-clamp-2 max-w-full break-words text-sm font-bold leading-snug text-gray-900">
                       {appointmentDetailLoading
                         ? 'Loading…'
                         : appointmentDetail

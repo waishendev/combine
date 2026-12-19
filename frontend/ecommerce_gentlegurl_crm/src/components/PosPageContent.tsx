@@ -6269,6 +6269,8 @@ export default function PosPageContent({ currentUser, permissions = [] }: PosPag
     const root = document.createElement('div')
     root.className = 'pos-appt-body-modals'
     root.setAttribute('data-pos-body-modals', '')
+    root.hidden = true
+    root.setAttribute('inert', '')
     document.body.appendChild(root)
     setBodyModalRoot(root)
     return () => {
@@ -6317,6 +6319,17 @@ export default function PosPageContent({ currentUser, permissions = [] }: PosPag
     if (typeof document === 'undefined') return
     if (!bodyModalRoot) return
     document.body.appendChild(bodyModalRoot)
+    // childElementCount so Request Center portals still work; hide empty host on iOS.
+    const syncModalHostHitTesting = () => {
+      const active = bodyModalRoot.childElementCount > 0
+      bodyModalRoot.hidden = !active
+      if (active) bodyModalRoot.removeAttribute('inert')
+      else bodyModalRoot.setAttribute('inert', '')
+    }
+    syncModalHostHitTesting()
+    const observer = new MutationObserver(syncModalHostHitTesting)
+    observer.observe(bodyModalRoot, { childList: true })
+    return () => observer.disconnect()
   }, [bodyModalRoot, compactPosCheckoutOverlayOpen])
 
   useEffect(() => {

@@ -13,8 +13,9 @@
   pointer-events: none;
 }
 
-.pos-appt-body-modals:empty {
-  display: none;
+.pos-appt-body-modals:empty,
+.pos-appt-body-modals[hidden] {
+  display: none !important;
 }
 
 .pos-appt-body-modals:not(:empty) ~ .pos-floating-settlement-bar,
@@ -1235,6 +1236,23 @@ body {
         0 2px 8px rgba(15, 23, 42, 0.08);
       touch-action: manipulation;
       transition: transform 0.22s ease, box-shadow 0.22s ease, opacity 0.22s ease;
+      overflow: hidden;
+    }
+
+    .pos-floating-settlement-bar-leading {
+      min-width: 0;
+      flex: 1 1 auto;
+      overflow: hidden;
+    }
+
+    .pos-floating-settlement-bar-title {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      white-space: normal;
     }
 
     .pos-floating-settlement-bar:active {
@@ -1470,6 +1488,7 @@ body {
 
       .pos-floating-settlement-bar-title {
         font-size: 0.8125rem;
+        -webkit-line-clamp: 1;
       }
 
       .pos-floating-settlement-bar-due-value {
