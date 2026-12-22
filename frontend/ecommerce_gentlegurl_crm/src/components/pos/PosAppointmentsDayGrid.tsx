@@ -233,7 +233,9 @@ export default function PosAppointmentsDayGrid({
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (!el || loading) return
-    if (autoScrolledDayRef.current === dayYmd) return
+    // Only position the grid once (first time the day view shows). Prev/Next day keeps the user's
+    // current scroll position instead of jumping down/up on every tap.
+    if (autoScrolledDayRef.current !== null) return
 
     autoScrolledDayRef.current = dayYmd
 
@@ -273,7 +275,10 @@ export default function PosAppointmentsDayGrid({
       <div
         role="status"
         aria-live="polite"
-        className="flex min-h-[280px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-10"
+        // Keep roughly the full grid height while loading so the page does not collapse and
+        // clamp the scroll position (that caused the "jump down then back up" on Next day).
+        style={{ minHeight: Math.max(280, gridHeight + 44) }}
+        className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-10"
       >
         <div className="flex items-center gap-1.5" aria-hidden>
           <span className="crm-loading-dot h-2 w-2 rounded-full bg-slate-400" style={{ animationDelay: '0ms' }} />
