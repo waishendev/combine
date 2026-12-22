@@ -273,7 +273,7 @@ export default function PosAppointmentsSchedule({
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <button
               type="button"
-              className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              className="touch-manipulation select-none rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
               onClick={() => onDayDateChange(shiftDay(dayDate, -1))}
             >
               Prev day
@@ -281,12 +281,14 @@ export default function PosAppointmentsSchedule({
             <input
               type="date"
               value={dayDate}
-              onChange={(e) => onDayDateChange(e.target.value)}
-              className="rounded border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-800"
+              onChange={(e) => {
+                if (e.target.value) onDayDateChange(e.target.value)
+              }}
+              className="touch-manipulation rounded border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-800"
             />
             <button
               type="button"
-              className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              className="touch-manipulation select-none rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
               onClick={() => onDayDateChange(shiftDay(dayDate, 1))}
             >
               Next day

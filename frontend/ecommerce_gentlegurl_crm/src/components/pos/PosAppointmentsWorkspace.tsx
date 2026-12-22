@@ -535,6 +535,12 @@ export default function PosAppointmentsWorkspace({
     const timezoneOffsetMs = now.getTimezoneOffset() * 60 * 1000
     return new Date(now.getTime() - timezoneOffsetMs).toISOString().slice(0, 10)
   })
+  /** Network/leave fetches follow this; the label/input follow `appointmentDateFilter` immediately. */
+  const [fetchAppointmentDate, setFetchAppointmentDate] = useState(() => {
+    const now = new Date()
+    const timezoneOffsetMs = now.getTimezoneOffset() * 60 * 1000
+    return new Date(now.getTime() - timezoneOffsetMs).toISOString().slice(0, 10)
+  })
   const [appointmentCustomerFilter, setAppointmentCustomerFilter] = useState('')
   const [appointmentCustomerOptions, setAppointmentCustomerOptions] = useState<
     Array<{ id: number; name: string; phone?: string | null; email?: string | null }>
@@ -1480,9 +1486,9 @@ export default function PosAppointmentsWorkspace({
         params.set('from_date', ymdFromDate(start))
         params.set('to_date', ymdFromDate(end))
         params.set('per_page', '500')
-      } else if (appointmentDateFilter) {
+      } else if (fetchAppointmentDate) {
         // Day view only needs that calendar day; month mode keeps the full-month range.
-        params.set('date', appointmentDateFilter)
+        params.set('date', fetchAppointmentDate)
         params.set('per_page', '100')
       }
       if (debouncedAppointmentQuery.trim()) params.set('q', debouncedAppointmentQuery.trim())
@@ -1543,7 +1549,7 @@ export default function PosAppointmentsWorkspace({
     }
   }, [
     appointmentCustomerFilter,
-    appointmentDateFilter,
+    fetchAppointmentDate,
     debouncedAppointmentQuery,
     appointmentStaffFilter,
     appointmentStatusFilter,
@@ -4807,11 +4813,18 @@ export default function PosAppointmentsWorkspace({
     }
   }, [fetchActiveStaffs, fetchBookingServiceCategories, fetchCreateAppointmentServices, selectedBranchId])
 
+  // Rapid Prev/Next day taps (esp. iOS PWA) should collapse into one request + one grid re-render.
+  useEffect(() => {
+    if (fetchAppointmentDate === appointmentDateFilter) return
+    const id = window.setTimeout(() => setFetchAppointmentDate(appointmentDateFilter), 320)
+    return () => window.clearTimeout(id)
+  }, [appointmentDateFilter, fetchAppointmentDate])
+
   useEffect(() => {
     void fetchAppointments()
   }, [
     appointmentCustomerFilter,
-    appointmentDateFilter,
+    fetchAppointmentDate,
     debouncedAppointmentQuery,
     appointmentStaffFilter,
     appointmentStatusFilter,
@@ -4825,7 +4838,7 @@ export default function PosAppointmentsWorkspace({
     setAppointmentListRefreshCountdown(5)
   }, [
     appointmentCustomerFilter,
-    appointmentDateFilter,
+    fetchAppointmentDate,
     debouncedAppointmentQuery,
     appointmentStaffFilter,
     appointmentStatusFilter,
@@ -4855,8 +4868,9 @@ export default function PosAppointmentsWorkspace({
       setStaffOffTodayIds([])
       return
     }
-    const dayYmd = appointmentDateFilter
+    const dayYmd = fetchAppointmentDate
     let cancelled = false
+    const leaveController = new AbortController()
     ;(async () => {
       const qs = new URLSearchParams({
         status: 'approved',
@@ -4867,7 +4881,16 @@ export default function PosAppointmentsWorkspace({
       if (selectedBranchIdRef.current) {
         qs.set('store_location_id', String(selectedBranchIdRef.current))
       }
-      const res = await fetch(`/api/proxy/admin/booking/leave-requests?${qs.toString()}`, { cache: 'no-store' })
+      let res: Response
+      try {
+        res = await fetch(`/api/proxy/admin/booking/leave-requests?${qs.toString()}`, {
+          cache: 'no-store',
+          signal: leaveController.signal,
+        })
+      } catch {
+        if (!cancelled) setStaffOffTodayIds([])
+        return
+      }
       if (!res.ok) {
         if (!cancelled) setStaffOffTodayIds([])
         return
@@ -4888,8 +4911,9 @@ export default function PosAppointmentsWorkspace({
     })()
     return () => {
       cancelled = true
+      leaveController.abort()
     }
-  }, [appointmentDateFilter, posApptViewMode, selectedBranchId])
+  }, [fetchAppointmentDate, posApptViewMode, selectedBranchId])
 
   const scheduleStaffForDayGrid = useMemo(
     () => activeStaffs.map((s) => ({ id: s.id, name: s.name })),

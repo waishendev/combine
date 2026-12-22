@@ -18,6 +18,15 @@
   display: none !important;
 }
 
+/* iOS: rapid taps (Next day, month nav, etc.) trigger double-tap zoom / delayed clicks. */
+.pos-appt-page button,
+.pos-appt-page input,
+.pos-appt-page select,
+.pos-appt-page label,
+.pos-appt-page [role='button'] {
+  touch-action: manipulation;
+}
+
 .pos-appt-body-modals:not(:empty) ~ .pos-floating-settlement-bar,
 .pos-appt-body-modals:not(:empty) ~ .pos-floating-settlement-bar--placeholder,
 body:has(.pos-appt-body-modals:not(:empty)) .pos-floating-settlement-bar,

@@ -75,6 +75,11 @@ class BookingLeaveService
         ?int $ignoreRequestId = null,
         ?int $storeLocationId = null
     ): bool {
+        // Infra switch (config/booking_leave.php): overlap validation is off unless explicitly enabled.
+        if (! config('booking_leave.overlap_check_enabled', false)) {
+            return false;
+        }
+
         $query = BookingLeaveRequest::query()
             ->where('staff_id', $staffId)
             ->whereIn('status', ['pending', 'approved'])
