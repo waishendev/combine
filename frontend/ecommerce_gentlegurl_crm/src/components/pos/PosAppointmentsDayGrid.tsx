@@ -213,6 +213,18 @@ export default function PosAppointmentsDayGrid({
     return byStaff
   }, [dayRows, rowColumnKey])
 
+  function findScrollParent(node: HTMLElement): HTMLElement | null {
+    let parent = node.parentElement
+    while (parent && parent !== document.body && parent !== document.documentElement) {
+      const overflowY = window.getComputedStyle(parent).overflowY
+      if ((overflowY === 'auto' || overflowY === 'scroll') && parent.scrollHeight > parent.clientHeight + 1) {
+        return parent
+      }
+      parent = parent.parentElement
+    }
+    return null
+  }
+
   const totalSlots = Math.ceil((DAY_END_MIN - DAY_START_MIN) / SLOT_MINUTES)
   const gridHeight = totalSlots * SLOT_PX
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -237,12 +249,23 @@ export default function PosAppointmentsDayGrid({
 
     const targetTop = ((targetMin - DAY_START_MIN) / SLOT_MINUTES) * SLOT_PX
 
-    const gridTop = el.getBoundingClientRect().top + window.scrollY
+    // Scroll the real scroll container (CRM main), never `window`: calling window.scrollTo on every
+    // day change while the document itself is not the scrollport shifts the iOS visual viewport and
+    // leaves the fixed header / Menu button visually in place but not tappable.
+    const scroller = findScrollParent(el)
     const headerOffset = 80
-    window.scrollTo({
-      top: Math.max(0, gridTop + targetTop - headerOffset),
-      behavior: 'auto',
-    })
+    if (scroller) {
+      const scrollerTop = scroller.getBoundingClientRect().top
+      const gridTop = el.getBoundingClientRect().top - scrollerTop + scroller.scrollTop
+      const nextTop = Math.max(0, gridTop + targetTop - headerOffset)
+      if (Math.abs(scroller.scrollTop - nextTop) > 1) scroller.scrollTop = nextTop
+      return
+    }
+    const root = document.scrollingElement
+    if (root && root.scrollHeight > root.clientHeight + 1) {
+      const gridTop = el.getBoundingClientRect().top + root.scrollTop
+      root.scrollTop = Math.max(0, gridTop + targetTop - headerOffset)
+    }
   }, [dayYmd, loading])
 
   if (loading) {
